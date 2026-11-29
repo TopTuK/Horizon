@@ -8,7 +8,7 @@ Horizon is a smart Gantt chart for roadmap planning. Staff named resource pools 
 
 An estimated activity keeps running until the hours you assign cover its estimate. A fixed-date activity stays on the start and end you set. Weekends are off unless you mark a holiday or a working weekend, and those days change the capacity every assignment draws from. The chart footer shows how hard each pool is loaded each month. Statistics show utilization across the year and the activities that still need people. Distribution histograms show how each pool and each person's time is split by month and activity. Any activity can open a burndown of remaining hours against an even burn.
 
-Plans belong to an account. Sign in and every plan you make is kept on the server and opens on any device; keep as many as you like and switch between them from the header. A plan saves by itself shortly after each change. Export and import as JSON still work.
+Plans belong to an account. Sign in and every plan you make is kept on the server and opens on any device; keep as many as you like and switch between them from the header. Share a plan with other accounts and they can edit it with you. A plan saves by itself shortly after each change. Export and import as JSON still work.
 
 ## Sign in and plans
 
@@ -20,14 +20,15 @@ Once signed in, the same page lists your plans.
 
 ![The plans of a signed-in user](docs/screenshots/plans.png)
 
-- **My plans** lists your plans, the one changed last on top. Open one, rename it, duplicate it or delete it.
+- **My plans** lists plans you own and plans shared with you, the one changed last on top. A plan someone shared with you is marked "Shared with you."
+- Open one, rename it, or duplicate it. A duplicate is a new plan of your own; the people on the original are not copied onto it.
+- **Share**, on a plan you own (from the plan list or the planner header), invites an existing account by email. That person can open and edit the plan. Only the owner can delete it or change who has it. Someone a plan was shared with can leave it, and then it disappears from their list.
+- An invite works only when that email already belongs to exactly one account. Horizon does not send a message; the plan shows up in that person's list the next time they open it.
 - **New plan** starts from the default pools and calendar. **Import JSON** makes a plan from an exported file.
-- In the planner, the header shows the plan's name (click to rename), a switcher to your other plans, and whether the latest changes are saved.
+- In the planner, the header shows the plan's name (click to rename), Share when you own it, a switcher to your other plans, and whether the latest changes are saved.
 - A plan is saved shortly after each change, and at once when the tab is hidden or you leave the page.
-- If a plan was changed in another tab or on another device, your edits are kept on the page and a banner asks whether to keep them or reload.
+- If a plan was changed somewhere else — another tab, another device, or another person — your edits are kept on the page and a banner asks whether to keep them or reload.
 - A browser that still holds a plan from the time Horizon kept plans locally offers to save it to your account after the first sign-in.
-
-Plans are private to their owner.
 
 ## Resource pools
 
@@ -156,7 +157,7 @@ Horizon/
 ├── backend/                 FastAPI
 │   ├── app/api/routes/      auth.py, plans.py
 │   ├── app/core/            Settings, database, session, OAuth clients
-│   ├── app/models/          User, Plan
+│   ├── app/models/          User, Plan, PlanEditor
 │   ├── app/main.py          The app; serves the built SPA in production
 │   ├── alembic/             Migrations
 │   └── tests/               pytest

@@ -2,11 +2,22 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../services/api', () => ({
-  plansApi: { get: vi.fn(), save: vi.fn(), rename: vi.fn(), list: vi.fn(), create: vi.fn(), remove: vi.fn() },
+  plansApi: {
+    get: vi.fn(),
+    save: vi.fn(),
+    rename: vi.fn(),
+    list: vi.fn(),
+    create: vi.fn(),
+    remove: vi.fn(),
+    editors: vi.fn(),
+    invite: vi.fn(),
+    removeEditor: vi.fn(),
+  },
 }))
 
 import { plansApi } from '../../services/api'
 import { defaultState } from '../../lib/planDocument'
+import { useAuth } from '../authStore'
 import { usePlans } from '../plans'
 
 const summary = (overrides = {}) => ({
@@ -114,5 +125,81 @@ describe('plans', () => {
 
     expect(plansApi.create).toHaveBeenCalledWith({ name: 'Roadmap copy', data })
     expect(copy.id).toBe('p9')
+  })
+
+  it('invites an editor and removes them without changing the plan list', async () => {
+    plans.items = [summary({ role: 'owner' })]
+    vi.mocked(plansApi.invite).mockResolvedValue({ id: 'u2', name: 'Bob', email: 'bob@example.com' })
+    vi.mocked(plansApi.removeEditor).mockResolvedValue(null)
+
+    const added = await plans.invite('p1', 'bob@example.com')
+    await plans.removeEditor('p1', 'u2')
+
+    expect(plansApi.invite).toHaveBeenCalledWith('p1', 'bob@example.com')
+    expect(added.email).toBe('bob@example.com')
+    expect(plansApi.removeEditor).toHaveBeenCalledWith('p1', 'u2')
+    expect(plans.items).toHaveLength(1)
+  })
+
+  it('leaves a shared plan', async () => {
+    useAuth().user = { id: 'me', name: 'Ada' }
+    plans.items = [summary({ role: 'editor' }), summary({ id: 'p2', role: 'owner' })]
+    vi.mocked(plansApi.removeEditor).mockResolvedValue(null)
+
+    await plans.leave('p1', useAuth().user.id)
+
+    expect(plansApi.removeEditor).toHaveBeenCalledWith('p1', 'me')
+    expect(plans.items.map((p) => p.id)).toEqual(['p2'])
+  })
+
+  it('does not restore a plan left while its list was loading', async () => {
+    let resolveList
+    vi.mocked(plansApi.list).mockReturnValue(new Promise((resolve) => {
+      resolveList = resolve
+    }))
+    const pending = plans.load()
+    plans.items = [summary({ role: 'editor' }), summary({ id: 'p2', role: 'owner' })]
+    vi.mocked(plansApi.removeEditor).mockResolvedValue(null)
+
+    await plans.leave('p1', 'me')
+    resolveList([summary({ id: 'p1', role: 'editor' }), summary({ id: 'p2', role: 'owner' })])
+    await pending
+
+    expect(plans.items.map((p) => p.id)).toEqual(['p2'])
+    expect(plans.loading).toBe(false)
+  })
+
+  it('keeps a plan when leaving it fails, and still applies an in-flight list', async () => {
+    let resolveList
+    vi.mocked(plansApi.list).mockReturnValue(new Promise((resolve) => {
+      resolveList = resolve
+    }))
+    const pending = plans.load()
+    plans.items = [summary({ role: 'editor' }), summary({ id: 'p2', role: 'owner' })]
+    vi.mocked(plansApi.removeEditor).mockRejectedValue(new Error('offline'))
+
+    await expect(plans.leave('p1', 'me')).rejects.toThrow('offline')
+    expect(plans.items.map((p) => p.id)).toEqual(['p1', 'p2'])
+
+    resolveList([summary({ id: 'p1', role: 'editor' }), summary({ id: 'p3', role: 'owner' })])
+    await pending
+
+    expect(plans.items.map((p) => p.id)).toEqual(['p1', 'p3'])
+  })
+
+  it('does not restore a plan deleted while its list was loading', async () => {
+    let resolveList
+    vi.mocked(plansApi.list).mockReturnValue(new Promise((resolve) => {
+      resolveList = resolve
+    }))
+    const pending = plans.load()
+    plans.items = [summary(), summary({ id: 'p2' })]
+    vi.mocked(plansApi.remove).mockResolvedValue(null)
+
+    await plans.remove('p1')
+    resolveList([summary(), summary({ id: 'p2' })])
+    await pending
+
+    expect(plans.items.map((p) => p.id)).toEqual(['p2'])
   })
 })

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { AlertTriangle, Copy, LogOut, Pencil, Plus, Trash2, Upload } from 'lucide-vue-next'
+import { AlertTriangle, Copy, LogOut, Pencil, Plus, Trash2, Upload, UserPlus, UserMinus } from 'lucide-vue-next'
 import { useAuth } from '../stores/authStore'
 import { usePlans } from '../stores/plans'
 import {
@@ -15,6 +15,7 @@ import {
 import { timeAgo } from '../lib/format'
 import { initials } from '../lib/planning'
 import PlanNameDialog from '../components/PlanNameDialog.vue'
+import SharePlanDialog from '../components/SharePlanDialog.vue'
 // The feature cards show the same screenshots as the README (docs/screenshots). Copies live here so that
 // the app has everything it needs inside this folder.
 import poolShot from '../assets/resource-pool.png'
@@ -30,23 +31,38 @@ const router = useRouter()
 const features = [
   {
     title: 'Resource pools',
-    text: "Name your pools, set each person's efficient hours, and drag people onto the work.",
+    text: "Every pool is a named list of people, each with their own efficient hours per day. Vacations and absences take those days out of capacity. Drag a person onto a month and set the share of their day the activity should use.",
     shot: poolShot,
   },
   {
     title: 'Smart Gantt',
-    text: 'Estimated activities run until their hours are covered; fixed-date ones keep the span you set.',
+    text: 'Swimlanes group the work. An estimated activity keeps running until the hours you assign cover its estimate. A fixed-date activity stays on the start and end you set. The footer shows how hard each pool is loaded each month.',
     shot: ganttShot,
   },
   {
     title: 'Statistics',
-    text: 'Year totals, monthly utilization, and the activities that still need people.',
+    text: 'Year totals and monthly utilization show whether the plan fits the people you have. Activities that still need someone are listed on their own.',
     shot: statsShot,
   },
   {
     title: 'Working calendar',
-    text: "Mark holidays and working weekends; every pool's capacity follows.",
+    text: "Weekends are off unless you mark a holiday or a working weekend. Those days change the capacity every assignment draws from.",
     shot: calendarShot,
+  },
+]
+
+const more = [
+  {
+    title: 'Allocation distribution',
+    text: 'Each pool and each person gets a monthly histogram of booked time, stacked by activity. Anything above the line is more than a full workload.',
+  },
+  {
+    title: 'Burndown',
+    text: 'Open an activity to see the hours still left against an even burn, including work that remains when the assigned people run out.',
+  },
+  {
+    title: 'Share a plan',
+    text: 'Invite someone who already has an account, by email. They can open and edit the plan with you. Only the owner can delete it or change who has it; an editor can leave. If you both change it at once, your edits stay on the page and a banner asks whether to keep them or reload.',
   },
 ]
 
@@ -77,6 +93,7 @@ const busy = ref(false)
 const notice = ref('')
 const fileInput = ref(null)
 const renaming = ref(null)
+const sharing = ref(null)
 let noticeTimer = null
 
 function show(message) {
@@ -142,6 +159,11 @@ function remove(plan) {
   return run(() => plans.remove(plan.id), 'The plan could not be deleted.')
 }
 
+function leave(plan) {
+  if (!confirm(`Leave "${plan.name}"? You will no longer be able to open it.`)) return
+  return run(() => plans.leave(plan.id, auth.user.id), 'The plan could not be left.')
+}
+
 const saveBrowserPlan = () =>
   run(async () => {
     const data = browserPlan.value
@@ -152,10 +174,12 @@ const saveBrowserPlan = () =>
 
 const signOut = () => run(() => auth.logout(), 'Sign-out failed. Try again.')
 
-const describe = (plan) =>
-  `${plan.activity_count} ${plan.activity_count === 1 ? 'activity' : 'activities'} · ${plan.member_count} ${
+const describe = (plan) => {
+  const shared = plan.role === 'editor' ? 'Shared with you · ' : ''
+  return `${shared}${plan.activity_count} ${plan.activity_count === 1 ? 'activity' : 'activities'} · ${plan.member_count} ${
     plan.member_count === 1 ? 'person' : 'people'
   } · changed ${timeAgo(plan.updated_at)}`
+}
 
 onMounted(() => {
   document.title = 'Horizon · Roadmap Planner'
@@ -194,14 +218,18 @@ onBeforeUnmount(() => clearTimeout(noticeTimer))
         <h1 class="text-5xl font-bold tracking-tight text-zinc-100">Horizon</h1>
         <p class="mx-auto mt-4 max-w-2xl text-lg text-zinc-400">
           A smart Gantt chart for roadmap planning. Staff your resource pools, lay the year's work on the chart, and
-          see whether the plan fits the people you have.
+          see whether the plan fits the people you have and the days they actually work. Share a plan with other
+          accounts and edit it together.
         </p>
       </section>
 
       <section class="mx-auto mt-10 max-w-2xl">
         <div v-if="!auth.isAuthenticated" class="card p-8">
           <h2 class="text-xl font-semibold text-zinc-100">Sign in to open your plans</h2>
-          <p class="mt-2 text-sm text-zinc-500">Your roadmaps are saved to your account and open on any device.</p>
+          <p class="mt-2 text-sm text-zinc-500">
+            Your roadmaps are saved to your account and open on any device. Share one by email with someone who already
+            has an account, and they can edit it with you.
+          </p>
           <div class="mt-6 space-y-3">
             <a
               v-for="(provider, index) in buttons"
@@ -252,9 +280,15 @@ onBeforeUnmount(() => clearTimeout(noticeTimer))
                 <span class="block text-sm text-zinc-500">{{ describe(p) }}</span>
               </button>
               <div class="flex shrink-0 gap-1">
+                <button v-if="p.role === 'owner'" class="btn-icon" title="Share" @click="sharing = p"><UserPlus class="size-4" /></button>
                 <button class="btn-icon" title="Rename" @click="renaming = p"><Pencil class="size-4" /></button>
                 <button class="btn-icon" title="Duplicate" :disabled="busy" @click="duplicate(p)"><Copy class="size-4" /></button>
-                <button class="btn-icon hover:text-red-400" title="Delete" :disabled="busy" @click="remove(p)"><Trash2 class="size-4" /></button>
+                <button v-if="p.role === 'editor'" class="btn-icon" title="Leave" :disabled="busy" @click="leave(p)">
+                  <UserMinus class="size-4" />
+                </button>
+                <button v-else-if="p.role === 'owner'" class="btn-icon hover:text-red-400" title="Delete" :disabled="busy" @click="remove(p)">
+                  <Trash2 class="size-4" />
+                </button>
               </div>
             </div>
             <div v-if="plans.error" class="card p-8 text-center text-sm text-zinc-500">
@@ -269,16 +303,25 @@ onBeforeUnmount(() => clearTimeout(noticeTimer))
         </template>
       </section>
 
-      <section class="mt-16 grid gap-6 sm:grid-cols-2">
-        <div v-for="f in features" :key="f.title" class="card overflow-hidden">
-          <img
-            :src="f.shot"
-            :alt="f.title"
-            class="aspect-video w-full border-b border-zinc-800 object-cover object-left-top"
-            loading="lazy"
-            decoding="async"
-          />
-          <div class="p-5">
+      <section class="mt-16">
+        <h2 class="text-center text-2xl font-semibold text-zinc-100">What Horizon does</h2>
+        <div class="mt-8 grid gap-6 sm:grid-cols-2">
+          <div v-for="f in features" :key="f.title" class="card overflow-hidden">
+            <img
+              :src="f.shot"
+              :alt="f.title"
+              class="aspect-video w-full border-b border-zinc-800 object-cover object-left-top"
+              loading="lazy"
+              decoding="async"
+            />
+            <div class="p-5">
+              <h3 class="font-semibold text-zinc-100">{{ f.title }}</h3>
+              <p class="mt-1 text-sm text-zinc-500">{{ f.text }}</p>
+            </div>
+          </div>
+        </div>
+        <div class="mt-6 grid gap-6 lg:grid-cols-3">
+          <div v-for="f in more" :key="f.title" class="card p-5">
             <h3 class="font-semibold text-zinc-100">{{ f.title }}</h3>
             <p class="mt-1 text-sm text-zinc-500">{{ f.text }}</p>
           </div>
@@ -302,6 +345,7 @@ onBeforeUnmount(() => clearTimeout(noticeTimer))
     </div>
 
     <PlanNameDialog v-if="renaming" :initial="renaming.name" @confirm="rename" @cancel="renaming = null" />
+    <SharePlanDialog v-if="sharing" :plan-id="sharing.id" :plan-name="sharing.name" @close="sharing = null" />
     <input ref="fileInput" type="file" accept="application/json,.json" class="hidden" @change="onImport" />
   </div>
 </template>

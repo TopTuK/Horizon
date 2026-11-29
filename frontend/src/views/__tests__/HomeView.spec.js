@@ -6,7 +6,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../services/api', () => ({
   authApi: { me: vi.fn(), providers: vi.fn(), logout: vi.fn() },
-  plansApi: { get: vi.fn(), save: vi.fn(), rename: vi.fn(), list: vi.fn(), create: vi.fn(), remove: vi.fn() },
+  plansApi: {
+    get: vi.fn(),
+    save: vi.fn(),
+    rename: vi.fn(),
+    list: vi.fn(),
+    create: vi.fn(),
+    remove: vi.fn(),
+    editors: vi.fn(),
+    invite: vi.fn(),
+    removeEditor: vi.fn(),
+  },
 }))
 
 import { authApi, plansApi } from '../../services/api'
@@ -22,6 +32,7 @@ const summary = (overrides = {}) => ({
   revision: 1,
   activity_count: 12,
   member_count: 12,
+  role: 'owner',
   selected_year: 2027,
   created_at: '2026-11-01T10:00:00Z',
   updated_at: '2026-11-02T10:00:00Z',
@@ -75,6 +86,13 @@ describe('HomeView for a visitor', () => {
     expect(buttons[1].text()).toContain('Sign in with Yandex')
     expect(buttons[2].text()).toContain('Sign in with Google')
     expect(wrapper.text()).not.toContain('My plans')
+    expect(wrapper.text()).toContain('What Horizon does')
+    expect(wrapper.text()).toContain('Resource pools')
+    expect(wrapper.text()).toContain('Smart Gantt')
+    expect(wrapper.text()).toContain('Allocation distribution')
+    expect(wrapper.text()).toContain('Burndown')
+    expect(wrapper.text()).toContain('Share a plan')
+    expect(wrapper.text()).toContain('they can edit it with you')
   })
 
   it('says so when no provider is configured', async () => {
@@ -200,5 +218,33 @@ describe('HomeView for a signed-in user', () => {
     expect(plansApi.list).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).toContain('Roadmap 2027')
     expect(wrapper.text()).not.toContain('could not be loaded')
+  })
+
+  it('lets an editor leave a shared plan, and only the owner delete or share one', async () => {
+    vi.mocked(plansApi.list).mockResolvedValue([
+      summary({ name: 'Mine' }),
+      summary({ id: 'p2', name: 'Shared', role: 'editor' }),
+    ])
+    vi.mocked(plansApi.removeEditor).mockResolvedValue(null)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const { wrapper } = await openSignedIn()
+
+    const mine = wrapper.findAll('.card').find((card) => card.text().includes('Mine'))
+    const shared = wrapper.findAll('.card').find((card) => card.text().includes('Shared'))
+    expect(shared.text()).toContain('Shared with you')
+    expect(mine.find('[title="Share"]').exists()).toBe(true)
+    expect(mine.find('[title="Delete"]').exists()).toBe(true)
+    expect(mine.find('[title="Leave"]').exists()).toBe(false)
+    expect(shared.find('[title="Delete"]').exists()).toBe(false)
+    expect(shared.find('[title="Share"]').exists()).toBe(false)
+    expect(shared.find('[title="Rename"]').exists()).toBe(true)
+
+    await shared.find('[title="Leave"]').trigger('click')
+    await flushPromises()
+
+    expect(plansApi.removeEditor).toHaveBeenCalledWith('p2', 'u1')
+    expect(wrapper.text()).not.toContain('Shared')
+    expect(wrapper.text()).toContain('Mine')
+    confirm.mockRestore()
   })
 })

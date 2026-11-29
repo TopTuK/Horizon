@@ -1,7 +1,7 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Download, LogOut, Pencil, RotateCcw, Upload } from 'lucide-vue-next'
+import { Download, LogOut, Pencil, RotateCcw, Upload, UserPlus } from 'lucide-vue-next'
 import { usePlanner } from '../stores/planner'
 import { usePlans } from '../stores/plans'
 import { useAuth } from '../stores/authStore'
@@ -9,6 +9,7 @@ import { YEARS } from '../lib/calendar'
 import { clockTime } from '../lib/format'
 import { initials } from '../lib/planning'
 import PlanNameDialog from './PlanNameDialog.vue'
+import SharePlanDialog from './SharePlanDialog.vue'
 
 const planner = usePlanner()
 const plans = usePlans()
@@ -16,6 +17,7 @@ const auth = useAuth()
 const router = useRouter()
 const fileInput = ref(null)
 const renaming = ref(false)
+const sharing = ref(false)
 
 const sections = [
   { id: 'pools', label: 'Resource Pool', icon: '/icons/pool.png' },
@@ -47,6 +49,14 @@ function onReset() {
 }
 
 const openPlan = computed(() => planner.plan)
+
+// The page is reused between plans, and the dialog loads its people only when it opens.
+watch(
+  () => openPlan.value?.id,
+  () => {
+    sharing.value = false
+  },
+)
 
 /** The switcher lists plans by name, so their order does not shift while someone works in one of them. */
 const switcherPlans = computed(() => [...plans.items].sort((a, b) => a.name.localeCompare(b.name)))
@@ -116,6 +126,9 @@ async function signOut() {
           <select class="field max-w-52" :value="openPlan.id" title="Switch plan" @change="switchPlan">
             <option v-for="p in switcherPlans" :key="p.id" :value="p.id">{{ p.name }}</option>
           </select>
+          <button v-if="openPlan.role === 'owner'" class="btn" title="Share plan" @click="sharing = true">
+            <UserPlus class="size-4" /> Share
+          </button>
           <button
             class="flex max-w-56 items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-sm font-medium text-zinc-100 hover:bg-zinc-900"
             title="Rename plan"
@@ -147,4 +160,10 @@ async function signOut() {
     </div>
   </header>
   <PlanNameDialog v-if="renaming" :initial="openPlan?.name" @confirm="rename" @cancel="renaming = false" />
+  <SharePlanDialog
+    v-if="sharing && openPlan"
+    :plan-id="openPlan.id"
+    :plan-name="openPlan.name"
+    @close="sharing = false"
+  />
 </template>

@@ -42,7 +42,7 @@ const roleFromName = (name) => name.replace(/\s*pool\s*$/i, '').trim() || 'Membe
 export const usePlanner = defineStore('planner', () => {
   /** The open plan's document. Every section of the planner reads and edits it. */
   const state = ref(defaultState())
-  /** The open plan as the server knows it: { id, name, revision, updated_at }. */
+  /** The open plan as the server knows it: { id, name, role, revision, updated_at }. */
   const plan = ref(null)
   /** 'none' | 'loading' | 'ready' | 'missing' | 'unsupported' | 'error' */
   const loadStatus = ref('none')
@@ -677,7 +677,13 @@ export const usePlanner = defineStore('planner', () => {
       return
     }
 
-    plan.value = { id: response.id, name: response.name, revision: response.revision, updated_at: response.updated_at }
+    plan.value = {
+      id: response.id,
+      name: response.name,
+      role: response.role,
+      revision: response.revision,
+      updated_at: response.updated_at,
+    }
     state.value = normalizeDocument(response.data)
     editingId.value = null
     expanded.value = {}

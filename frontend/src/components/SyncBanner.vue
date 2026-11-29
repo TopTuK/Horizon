@@ -16,7 +16,7 @@ const kind = computed(() => {
 })
 
 const messages = {
-  conflict: 'This plan was changed in another tab or on another device. Your edits on this page are not saved yet.',
+  conflict: 'This plan was changed somewhere else. Your edits on this page are not saved yet.',
   'signed-out': 'You are signed out, so changes cannot be saved. Download a copy before you sign in again.',
   deleted: 'This plan no longer exists on the server. Download a copy if you want to keep your edits.',
   retrying: 'Changes could not be saved. Trying again…',

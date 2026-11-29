@@ -46,6 +46,17 @@ DEV_USER_SUB = "dev"
 Identity = tuple[str, str | None, str | None]
 
 
+def _verified_email(userinfo: dict) -> str | None:
+    """The provider's email, only when that provider says the account owns it.
+
+    email_verified is optional in OIDC, so a missing claim is unverified, the same as a false one.
+    """
+    email = userinfo.get("email")
+    if userinfo.get("email_verified") is True and email:
+        return email
+    return None
+
+
 def _require(provider: str) -> None:
     if provider not in settings.enabled_providers():
         raise HTTPException(status_code=404, detail="Not found")
@@ -54,7 +65,7 @@ def _require(provider: str) -> None:
 async def _oidc_identity(request: Request) -> Identity:
     token = await oauth.oidc.authorize_access_token(request)
     userinfo = token.get("userinfo") or await oauth.oidc.userinfo(token=token)
-    return userinfo["sub"], userinfo.get("name"), userinfo.get("email")
+    return userinfo["sub"], userinfo.get("name"), _verified_email(userinfo)
 
 
 async def _yandex_identity(request: Request) -> Identity:
@@ -70,13 +81,15 @@ async def _yandex_identity(request: Request) -> Identity:
     info = resp.json()
     name = info.get("real_name") or info.get("display_name") or info.get("login")
     # The prefix keeps Yandex ids from colliding with other providers' subjects.
+    # Yandex Login has no email_verified claim. default_email is an address already on the
+    # account, and Yandex confirms an address before attaching it, so it is stored as given.
     return f"yandex:{info['id']}", name, info.get("default_email")
 
 
 async def _google_identity(request: Request) -> Identity:
     token = await oauth.google.authorize_access_token(request)
     userinfo = token.get("userinfo") or await oauth.google.userinfo(token=token)
-    return f"google:{userinfo['sub']}", userinfo.get("name"), userinfo.get("email")
+    return f"google:{userinfo['sub']}", userinfo.get("name"), _verified_email(userinfo)
 
 
 _EXCHANGES: dict[str, Callable[[Request], Awaitable[Identity]]] = {

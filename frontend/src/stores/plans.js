@@ -3,26 +3,39 @@ import { ref } from 'vue'
 import { defaultState } from '../lib/planDocument'
 import { plansApi } from '../services/api'
 
-/** The signed-in user's plans. Items are summaries in the server's order, most recently changed first. */
+/** Plans this account owns or was invited to edit. Items are summaries in the server's order, most recently changed first. */
 export const usePlans = defineStore('plans', () => {
   const items = ref([])
   const loaded = ref(false)
   const loading = ref(false)
   /** Why the last attempt to load the list failed, if it did. */
   const error = ref(null)
+  /** A list started before a plan was removed must not put that plan back. */
+  let listEpoch = 0
 
   async function load() {
+    const epoch = ++listEpoch
     loading.value = true
     error.value = null
     try {
-      items.value = await plansApi.list()
+      const next = await plansApi.list()
+      if (epoch !== listEpoch) return
+      items.value = next
       loaded.value = true
     } catch (err) {
+      if (epoch !== listEpoch) return
       error.value = err
       throw err
     } finally {
-      loading.value = false
+      if (epoch === listEpoch) loading.value = false
     }
+  }
+
+  /** Drops a plan after the server has forgotten it, and retires any list still in flight. */
+  function forget(id) {
+    listEpoch += 1
+    items.value = items.value.filter((p) => p.id !== id)
+    loading.value = false
   }
 
   /** `base`, made unique among the user's plans. */
@@ -55,7 +68,25 @@ export const usePlans = defineStore('plans', () => {
 
   async function remove(id) {
     await plansApi.remove(id)
-    items.value = items.value.filter((p) => p.id !== id)
+    forget(id)
+  }
+
+  function editors(id) {
+    return plansApi.editors(id)
+  }
+
+  function invite(id, email) {
+    return plansApi.invite(id, email)
+  }
+
+  function removeEditor(id, userId) {
+    return plansApi.removeEditor(id, userId)
+  }
+
+  /** Drops a plan this account was invited to edit. */
+  async function leave(id, userId) {
+    await plansApi.removeEditor(id, userId)
+    forget(id)
   }
 
   /** Copies a plan under a name of its own and returns the copy. */
@@ -64,5 +95,21 @@ export const usePlans = defineStore('plans', () => {
     return create({ name: nextName(`${source.name} copy`), data: source.data })
   }
 
-  return { items, loaded, loading, error, load, nextName, create, touch, rename, remove, duplicate }
+  return {
+    items,
+    loaded,
+    loading,
+    error,
+    load,
+    nextName,
+    create,
+    touch,
+    rename,
+    remove,
+    duplicate,
+    editors,
+    invite,
+    removeEditor,
+    leave,
+  }
 })

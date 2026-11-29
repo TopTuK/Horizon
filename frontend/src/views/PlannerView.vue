@@ -69,7 +69,7 @@ onBeforeRouteLeave(async () => {
 })
 
 const loadMessages = {
-  missing: 'It may have been deleted, or it belongs to another account.',
+  missing: 'It may have been deleted, or it is not shared with you.',
   unsupported: 'The planner on this server cannot open it. You can still download a copy of the plan.',
   error: '',
 }
