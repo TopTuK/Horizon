@@ -86,6 +86,13 @@ describe('HomeView for a visitor', () => {
     expect(buttons[1].text()).toContain('Sign in with Yandex')
     expect(buttons[2].text()).toContain('Sign in with Google')
     expect(wrapper.text()).not.toContain('My plans')
+    expect(wrapper.text()).toContain('What Horizon does')
+    expect(wrapper.text()).toContain('Resource pools')
+    expect(wrapper.text()).toContain('Smart Gantt')
+    expect(wrapper.text()).toContain('Allocation distribution')
+    expect(wrapper.text()).toContain('Burndown')
+    expect(wrapper.text()).toContain('Share a plan')
+    expect(wrapper.text()).toContain('they can edit it with you')
   })
 
   it('says so when no provider is configured', async () => {
