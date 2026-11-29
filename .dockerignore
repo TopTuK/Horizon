@@ -1,13 +1,18 @@
-node_modules
-dist
-.git
-.github
-.claude
-.vscode
-.env
-.env.*
+# Frontend: dependencies and the build output, both rebuilt in the image.
+frontend/node_modules
+frontend/dist
+
+# Backend: the local virtual environment and test caches.
 backend/.venv
 backend/.pytest_cache
 **/__pycache__
 *.pyc
+
+# Never part of an image: local settings, secrets and repository metadata.
+.env
+.env.*
 *.local
+.git
+.github
+.claude
+.vscode

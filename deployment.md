@@ -31,8 +31,8 @@ Internet --https--> nginx-proxy --(pmi_network)--> app:8000
   server. `GET /health` answers `200` only once the database answers and the migrations have run; the deploy waits
   for it.
 - **Safety checks**: with `APP_ENV=production` the application refuses to start on an unsafe configuration and lists
-  what is missing: a session secret, an `https://` `BASE_URL`, a secure session cookie, the test sign-in switched
-  off, a database URL of its own, and at least one sign-in provider.
+  what is missing: a session secret, an `https://` `BASE_URL`, a secure session cookie, the development sign-ins
+  switched off, a database URL of its own, and at least one sign-in provider.
 
 Related files:
 

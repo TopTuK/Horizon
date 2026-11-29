@@ -15,10 +15,12 @@ import {
 import { timeAgo } from '../lib/format'
 import { initials } from '../lib/planning'
 import PlanNameDialog from '../components/PlanNameDialog.vue'
-import poolShot from '../../../docs/screenshots/resource-pool.png'
-import ganttShot from '../../../docs/screenshots/gantt.png'
-import statsShot from '../../../docs/screenshots/statistics.png'
-import calendarShot from '../../../docs/screenshots/calendar.png'
+// The feature cards show the same screenshots as the README (docs/screenshots). Copies live here so that
+// the app has everything it needs inside this folder.
+import poolShot from '../assets/resource-pool.png'
+import ganttShot from '../assets/gantt.png'
+import statsShot from '../assets/statistics.png'
+import calendarShot from '../assets/calendar.png'
 
 const auth = useAuth()
 const plans = usePlans()
@@ -48,7 +50,7 @@ const features = [
   },
 ]
 
-// One button per provider the server offers.
+// One button per provider the server offers. A server in development mode also offers the last two.
 const signIn = {
   oidc: { label: 'Sign in with your organization account', href: '/auth/login/oidc' },
   yandex: {
@@ -63,6 +65,8 @@ const signIn = {
     badge: 'G',
     badgeClass: 'bg-white text-[#4285F4]',
   },
+  dev: { label: 'Sign in as dev user (development mode)', href: '/auth/login/dev' },
+  random: { label: 'Sign in as a random user (development mode)', href: '/auth/login/random' },
 }
 
 const buttons = computed(() => auth.providers.filter((provider) => signIn[provider]))
@@ -146,12 +150,6 @@ const saveBrowserPlan = () =>
     browserPlan.value = null
   }, 'The plan from this browser could not be saved.')
 
-const testSignIn = () =>
-  run(async () => {
-    await auth.testLogin()
-    await plans.load()
-  }, 'The test sign-in failed.')
-
 const signOut = () => run(() => auth.logout(), 'Sign-out failed. Try again.')
 
 const describe = (plan) =>
@@ -221,9 +219,6 @@ onBeforeUnmount(() => clearTimeout(noticeTimer))
               </span>
               {{ signIn[provider].label }}
             </a>
-            <button v-if="auth.providers.includes('test')" class="btn w-full justify-center py-2.5" :disabled="busy" @click="testSignIn">
-              Sign in as test user (test mode)
-            </button>
             <p v-if="!auth.providers.length" class="text-center text-sm text-zinc-500">
               Sign-in is not configured on this server yet.
             </p>

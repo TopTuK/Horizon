@@ -1,14 +1,12 @@
 # Stage 1: the Vue app, built with Node.
-# The workdir sits next to /build/docs so the landing page can import the README screenshots.
 FROM node:22-alpine AS frontend
 
-WORKDIR /build/frontend
+WORKDIR /app
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/index.html frontend/vite.config.js ./
 COPY frontend/public ./public
 COPY frontend/src ./src
-COPY docs /build/docs
 RUN npm run build
 
 # Stage 2: the API, which also serves the built app. One image, one container.
@@ -26,7 +24,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/app ./app
 COPY backend/alembic ./alembic
 COPY backend/alembic.ini ./alembic.ini
-COPY --from=frontend /build/frontend/dist ./static
+COPY --from=frontend /app/dist ./static
 
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
