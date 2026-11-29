@@ -6,7 +6,7 @@ export const useAuth = defineStore('auth', () => {
   const user = ref(null)
   /** Whether the session has been checked at least once. */
   const checked = ref(false)
-  /** Sign-in buttons to show: any of "oidc", "yandex", "google" and, in test setups only, "test". */
+  /** Sign-in buttons to show: any of "oidc", "yandex", "google" and, on a server in development mode, "dev" and "random". */
   const providers = ref([])
   let checking = null
 
@@ -42,10 +42,6 @@ export const useAuth = defineStore('auth', () => {
     }
   }
 
-  async function testLogin() {
-    user.value = await authApi.testLogin()
-  }
-
   async function logout() {
     try {
       await authApi.logout()
@@ -55,5 +51,5 @@ export const useAuth = defineStore('auth', () => {
     }
   }
 
-  return { user, checked, providers, isAuthenticated, displayName, ensureChecked, fetchMe, fetchProviders, testLogin, logout }
+  return { user, checked, providers, isAuthenticated, displayName, ensureChecked, fetchMe, fetchProviders, logout }
 })

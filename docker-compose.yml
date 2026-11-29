@@ -1,5 +1,6 @@
 # Local stack: the app (API + built frontend) on http://localhost:${WEB_PORT:-8080}, with a database.
 # Copy .env.example to .env to configure sign-in; without it the app starts with defaults.
+# The app runs in development mode (APP_ENV is unset), which also offers the sign-ins that need no provider.
 services:
   app:
     build: .
@@ -20,7 +21,7 @@ services:
       POSTGRES_USER: horizon
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-horizon}
       POSTGRES_DB: horizon
-    # Reachable from this machine only, for an API started outside Docker (see "Local development").
+    # Reachable from this machine only, for an API started outside Docker (see "Development mode" in the README).
     ports:
       - "127.0.0.1:${DB_PORT:-5432}:5432"
     volumes:

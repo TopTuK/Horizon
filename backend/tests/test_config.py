@@ -40,7 +40,7 @@ def test_a_complete_production_configuration_passes():
         ({"SESSION_SECRET_KEY": "too-short"}, "SESSION_SECRET_KEY"),
         ({"BASE_URL": "http://horizon.example"}, "https://"),
         ({"SESSION_COOKIE_SECURE": False}, "SESSION_COOKIE_SECURE"),
-        ({"ENABLE_TEST_LOGIN": True}, "ENABLE_TEST_LOGIN"),
+        ({"ENABLE_DEV_LOGIN": True}, "ENABLE_DEV_LOGIN"),
         ({"DATABASE_URL": Settings.model_fields["DATABASE_URL"].default}, "DATABASE_URL"),
         ({"OIDC_CLIENT_ID": ""}, "No sign-in provider"),
         ({"OIDC_CLIENT_ID": "", "YANDEX_CLIENT_ID": "yandex"}, None),
@@ -69,11 +69,32 @@ def test_development_starts_without_a_session_key():
     assert settings.session_secret_key == DEV_SESSION_SECRET_KEY
 
 
+def test_the_development_sign_ins_are_on_in_development_and_only_there():
+    assert settings_for(APP_ENV="development").dev_login_enabled
+    # Any other environment leaves them off, unless ENABLE_DEV_LOGIN asks for them.
+    assert not settings_for(APP_ENV="test").dev_login_enabled
+    assert not settings_for(APP_ENV="staging").dev_login_enabled
+    assert settings_for(APP_ENV="test", ENABLE_DEV_LOGIN=True).dev_login_enabled
+
+
+def test_production_never_offers_the_development_sign_ins():
+    settings = settings_for(ENABLE_DEV_LOGIN=True)
+
+    assert not settings.dev_login_enabled
+    with pytest.raises(RuntimeError, match="ENABLE_DEV_LOGIN"):
+        settings.check_startup()
+
+
 def test_callback_urls_are_built_on_the_public_origin():
     settings = settings_for(BASE_URL="https://horizon.example/")
 
     assert settings.callback_url("/auth/signin-yandex") == "https://horizon.example/auth/signin-yandex"
     assert settings.callback_url("") == "https://horizon.example"
+
+
+def test_the_environment_decides_what_development_means():
+    assert settings_for(APP_ENV=" Development ").is_development
+    assert not settings_for(APP_ENV="test").is_development
 
 
 def test_the_environment_decides_what_production_means():

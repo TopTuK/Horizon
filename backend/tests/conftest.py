@@ -1,7 +1,8 @@
 """Shared fixtures.
 
 The environment is pinned before anything from ``app`` is imported, so the suite needs no identity
-provider and is not affected by a developer's .env. Every test gets empty tables; the schema itself
+provider and is not affected by a developer's .env. It runs as APP_ENV=test, which leaves the
+development sign-ins off until a test turns them on. Every test gets empty tables; the schema itself
 comes from the real Alembic migrations, run once per session.
 
 Point TEST_DATABASE_URL at a scratch database (the default matches docker-compose.yml on port 5432):
@@ -19,7 +20,7 @@ os.environ["APP_ENV"] = "test"
 os.environ["BASE_URL"] = "http://testserver"
 os.environ["SESSION_SECRET_KEY"] = "test-session-secret"
 os.environ["SESSION_COOKIE_SECURE"] = "false"
-os.environ["ENABLE_TEST_LOGIN"] = "false"
+os.environ["ENABLE_DEV_LOGIN"] = "false"
 os.environ["PLAN_MAX_BYTES"] = "1000000"
 os.environ["OIDC_CLIENT_ID"] = "test-oidc-client"
 os.environ["OIDC_CLIENT_SECRET"] = "test-oidc-secret"

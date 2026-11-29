@@ -69,20 +69,22 @@ Each activity can show remaining hours against an even burn, including work stil
 
 ## Run
 
-### Docker
+Horizon runs in **development mode** by default: nothing has to be configured, and you can sign in without a provider. **Production** refuses to start until its settings are safe; see [deployment.md](deployment.md).
 
-Requires Docker with the Compose plugin.
+### Development mode
+
+Horizon is in development mode whenever `APP_ENV` is unset or `development`. A sign-in provider is optional there, and `SESSION_SECRET_KEY` may stay empty: sessions are then signed with a built-in development key. There are two ways to run the project in this mode; both need Docker with the Compose plugin for PostgreSQL.
+
+#### In Docker
+
+The `app` container holds the API and the built app:
 
 ```sh
-cp .env.example .env     # fill in the credentials of at least one sign-in provider
+cp .env.example .env     # optional: fill in a sign-in provider to offer it
 docker compose up --build
 ```
 
-The app is served at http://localhost:8080. For a quick look without a provider, start the stack with the test sign-in instead and use **Sign in as test user** on the landing page:
-
-```sh
-docker compose -f docker-compose.yml -f docker-compose.test.yml up --build
-```
+The app is served at http://localhost:8080.
 
 | URL | |
 | --- | --- |
@@ -90,11 +92,13 @@ docker compose -f docker-compose.yml -f docker-compose.test.yml up --build
 | API docs | http://localhost:8080/api/docs |
 | Health | http://localhost:8080/health |
 
-The test sign-in is for local checks only. It is off by default, and production refuses to start with it on.
+The container holds a build of the app, so run the same command again to see a change in the code.
 
-### Local development
+For a throwaway copy of the stack, run it under its own project name (`docker compose -p horizon-scratch up --build`) with other `WEB_PORT` and `DB_PORT` values, so that it shares no database and no port with the stack you work in.
 
-Run the database in Docker and the two processes by hand.
+#### By hand, reloading on change
+
+Run the database in Docker and the two processes yourself. The API and the app each reload when a file changes.
 
 ```sh
 docker compose up -d db                                   # PostgreSQL on localhost:5432
@@ -116,19 +120,39 @@ npm run dev
 
 The Vite dev server (http://localhost:5173) forwards `/api` and `/auth` to the API on port 8000, so everything stays same-origin and the session cookie works as in production. To sign in through a real provider from there, set `BASE_URL=http://localhost:5173` in `.env` and register `http://localhost:5173/auth/signin-…` with the provider as well.
 
-Settings come from environment variables and from the repository-root `.env`; see [.env.example](.env.example) for all of them.
+#### Sign in without a provider
+
+Development mode needs no sign-in provider. The landing page offers two extra buttons, and each of these addresses signs you in and opens your plans:
+
+| Address | Signs you in as |
+| --- | --- |
+| `/auth/login/dev` | The dev user, the same one every time |
+| `/auth/login/random` | A new user on every visit, with no plans yet |
+| `/auth/login/as/<email or id>` | Any existing user, for example one you signed in as through a provider |
+
+Either way of running serves them: open http://localhost:8080/auth/login/dev in Docker, or http://localhost:5173/auth/login/dev by hand.
+
+#### Settings
+
+Settings come from environment variables and from the repository-root `.env`; see [.env.example](.env.example) for all of them. Development mode needs none, but two of them are about the mode itself:
+
+- `APP_ENV` selects the mode. Any value other than `development` and `production`, such as `test`, turns the sign-ins above off and adds no production checks.
+- `ENABLE_DEV_LOGIN=true` turns the sign-ins on in such an environment.
+
+Production is not affected by either: `docker-compose.production.yml` forces `APP_ENV=production`, which turns the sign-ins off, and the application refuses to start with `ENABLE_DEV_LOGIN=true`.
 
 ## Project layout
 
 ```
 Horizon/
-├── frontend/                Vue 3 app
+├── frontend/                Vue 3 app; has everything it needs inside this folder
 │   ├── src/views/           HomeView (landing page, plans), PlannerView (the planner)
 │   ├── src/components/      Board sections, header, dialogs
 │   ├── src/stores/          planner (the open plan and its saving), plans, auth
 │   ├── src/services/api.js  Calls to the API
 │   ├── src/router/          / and /plan/:id (sign-in required)
-│   └── src/lib/             Planning calculations, the plan document format
+│   ├── src/lib/             Planning calculations, the plan document format
+│   └── src/assets/          Images the app shows, such as the ones on the landing page
 ├── backend/                 FastAPI
 │   ├── app/api/routes/      auth.py, plans.py
 │   ├── app/core/            Settings, database, session, OAuth clients
@@ -136,9 +160,14 @@ Horizon/
 │   ├── app/main.py          The app; serves the built SPA in production
 │   ├── alembic/             Migrations
 │   └── tests/               pytest
+├── docs/                    Screenshots used by this README
+├── deploy/                  nginx-proxy snippets for production
 ├── Dockerfile               Builds the frontend, then the image that runs the API and serves it
-└── docker-compose*.yml
+├── docker-compose*.yml      Local and production stacks
+└── .env.example             Every setting, for both parts
 ```
+
+The root holds only what the two parts share: the Docker and Compose files, the settings file, this documentation and the license.
 
 ## Testing
 

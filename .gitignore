@@ -7,9 +7,10 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-node_modules
-dist
-dist-ssr
+# Frontend: dependencies and build output
+frontend/node_modules/
+frontend/dist/
+frontend/dist-ssr/
 *.local
 
 # Environment and secrets
@@ -32,9 +33,11 @@ Desktop.ini
 *.njsproj
 *.sln
 *.sw?
-.claude/*
 
-# Python
+# Local settings of coding assistants, which can hold API keys
+.claude/
+
+# Backend: Python caches and the local virtual environment
 __pycache__/
 *.py[cod]
 .venv/

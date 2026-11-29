@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../services/api', () => ({
-  authApi: { me: vi.fn(), providers: vi.fn(), testLogin: vi.fn(), logout: vi.fn() },
+  authApi: { me: vi.fn(), providers: vi.fn(), logout: vi.fn() },
   plansApi: { get: vi.fn(), save: vi.fn(), rename: vi.fn(), list: vi.fn(), create: vi.fn(), remove: vi.fn() },
 }))
 
@@ -52,7 +52,6 @@ describe('HomeView for a visitor', () => {
   beforeEach(() => {
     localStorage.clear()
     vi.mocked(authApi.providers).mockReset().mockResolvedValue({ providers: [] })
-    vi.mocked(authApi.testLogin).mockReset()
     vi.mocked(plansApi.create).mockReset()
     vi.mocked(plansApi.list).mockReset().mockResolvedValue([])
   })
@@ -85,23 +84,23 @@ describe('HomeView for a visitor', () => {
     expect(wrapper.text()).toContain('Sign-in is not configured on this server yet.')
   })
 
-  it('offers the test user only while the server has it, and lands on the plans after signing in', async () => {
-    const { wrapper, auth, plans } = await openLanding()
-    vi.mocked(authApi.testLogin).mockResolvedValue({ id: 'u9', name: 'Test user', email: null })
-    vi.mocked(plansApi.list).mockResolvedValue([summary()])
+  it('offers the development sign-ins as ordinary buttons, only while the server has them', async () => {
+    const { wrapper, auth } = await openLanding()
+    expect(wrapper.findAll('a[href^="/auth/login/"]')).toHaveLength(0)
 
-    auth.providers = ['yandex', 'test']
-    await flushPromises()
-    expect(button(wrapper, 'test user')).toBeDefined()
-
-    await button(wrapper, 'test user').trigger('click')
+    auth.providers = ['yandex', 'dev', 'random']
     await flushPromises()
 
-    expect(authApi.testLogin).toHaveBeenCalledTimes(1)
-    expect(plansApi.list).toHaveBeenCalledTimes(1)
-    expect(wrapper.text()).toContain('My plans')
-    expect(wrapper.text()).toContain('Roadmap 2027')
-    expect(wrapper.text()).not.toContain('test user')
+    const buttons = wrapper.findAll('a[href^="/auth/login/"]')
+    expect(buttons.map((a) => a.attributes('href'))).toEqual([
+      '/auth/login/yandex',
+      '/auth/login/dev',
+      '/auth/login/random',
+    ])
+    // The development sign-ins come after the real providers and are never the primary button.
+    expect(buttons.map((a) => a.classes('btn-primary'))).toEqual([true, false, false])
+    expect(buttons[1].text()).toBe('Sign in as dev user (development mode)')
+    expect(buttons[2].text()).toBe('Sign in as a random user (development mode)')
   })
 
   it('explains a failed sign-in once, then cleans the address', async () => {

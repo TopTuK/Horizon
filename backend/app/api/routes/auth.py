@@ -2,16 +2,20 @@
 
 A visitor is sent to /auth/login/<provider>, the provider redirects back to the callback path, the
 backend exchanges the code, upserts the user and starts the session in a signed HttpOnly cookie.
+
+In development, /auth/login/dev, /auth/login/random and /auth/login/as/<user> start a session without a
+provider.
 """
 
 import logging
+import uuid
 from collections.abc import Awaitable, Callable
 
 from authlib.common.errors import AuthlibBaseError
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from httpx2 import HTTPError
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.responses import Response
@@ -33,8 +37,10 @@ _CALLBACK_PATH_SETTINGS = {
     "yandex": "YANDEX_CALLBACK_PATH",
     "google": "GOOGLE_CALLBACK_PATH",
 }
-# The one user POST /api/dev/test-login signs in, while ENABLE_TEST_LOGIN is on.
-TEST_USER_SUB = "test-user"
+# Sign-ins that need no provider, listed like providers while settings.dev_login_enabled is on.
+# "dev" is one fixed user; "random" is a new one on every visit.
+DEV_PROVIDERS = ("dev", "random")
+DEV_USER_SUB = "dev"
 
 # Provider-scoped subject, display name and email of a signed-in visitor.
 Identity = tuple[str, str | None, str | None]
@@ -123,11 +129,59 @@ async def _sign_in(
 
 @router.get("/api/auth/providers")
 async def providers() -> dict[str, list[str]]:
-    """Sign-in buttons to show. "test" appears only while the test login is enabled."""
+    """Sign-in buttons to show. "dev" and "random" come last, and only while the development sign-ins are on."""
     names = settings.enabled_providers()
-    if settings.ENABLE_TEST_LOGIN:
-        names = [*names, "test"]
+    if settings.dev_login_enabled:
+        names = [*names, *DEV_PROVIDERS]
     return {"providers": names}
+
+
+def _require_dev_login() -> None:
+    if not settings.dev_login_enabled:
+        raise HTTPException(status_code=404, detail="Not found")
+
+
+async def _start_session(request: Request, db: AsyncSession, user: User) -> Response:
+    """Puts `user` in the session and sends the visitor to the landing page, which lists their plans. The
+    address is relative, so these sign-ins also work behind the Vite dev server, whatever BASE_URL says."""
+    request.session.clear()
+    request.session["user_id"] = str(user.id)
+    await db.commit()
+    return RedirectResponse("/", status_code=303)
+
+
+# These two addresses are fixed, so their routes come before /auth/login/{provider}, which would take them.
+@router.get("/auth/login/dev")
+async def dev_login(request: Request, db: AsyncSession = Depends(get_db)) -> Response:
+    """Signs in as one fixed development user. Answers 404 unless the development sign-ins are on."""
+    _require_dev_login()
+    user = await _upsert_user(db, DEV_USER_SUB, "Dev user", "dev@horizon.local")
+    return await _start_session(request, db, user)
+
+
+@router.get("/auth/login/random")
+async def random_login(request: Request, db: AsyncSession = Depends(get_db)) -> Response:
+    """Signs in as a user made for this visit, to see the app as someone with no plans."""
+    _require_dev_login()
+    token = uuid.uuid4().hex[:12]
+    user = await _upsert_user(db, f"random-{token}", f"Random user {token}", f"random-{token}@horizon.local")
+    return await _start_session(request, db, user)
+
+
+@router.get("/auth/login/as/{handle}")
+async def login_as(handle: str, request: Request, db: AsyncSession = Depends(get_db)) -> Response:
+    """Signs in as an existing user, named by their email or id. Answers 404 unless the development sign-ins
+    are on, and for a user there is not."""
+    _require_dev_login()
+    matches = [User.email == handle]
+    try:
+        matches.append(User.id == uuid.UUID(handle))
+    except ValueError:
+        pass  # not an id, so only the email has to match
+    user = (await db.execute(select(User).where(or_(*matches)))).scalars().first()
+    if user is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    return await _start_session(request, db, user)
 
 
 @router.get("/auth/login/{provider}")
@@ -154,19 +208,6 @@ for _provider in PROVIDERS:
         include_in_schema=False,
         name=f"signin_{_provider}",
     )
-
-
-@router.post("/api/dev/test-login", response_model=UserResponse)
-async def test_login(request: Request, db: AsyncSession = Depends(get_db)) -> User:
-    """Signs in without a provider. Answers 404 unless ENABLE_TEST_LOGIN is on, which production forbids."""
-    if not settings.ENABLE_TEST_LOGIN:
-        raise HTTPException(status_code=404, detail="Not found")
-
-    user = await _upsert_user(db, TEST_USER_SUB, "Test user", "test-user@horizon.local")
-    request.session.clear()
-    request.session["user_id"] = str(user.id)
-    await db.commit()
-    return user
 
 
 @router.get("/api/auth/me", response_model=UserResponse)

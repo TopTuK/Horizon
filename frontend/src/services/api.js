@@ -42,8 +42,6 @@ export const authApi = {
   providers: () => request('GET', '/auth/providers'),
   me: () => request('GET', '/auth/me'),
   logout: () => request('POST', '/auth/logout'),
-  /** Signs in without a provider. Works only while the server has the test login enabled. */
-  testLogin: () => request('POST', '/dev/test-login'),
 }
 
 export const plansApi = {

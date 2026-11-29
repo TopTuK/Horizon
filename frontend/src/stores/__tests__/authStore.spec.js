@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../services/api', () => ({
-  authApi: { me: vi.fn(), providers: vi.fn(), testLogin: vi.fn(), logout: vi.fn() },
+  authApi: { me: vi.fn(), providers: vi.fn(), logout: vi.fn() },
 }))
 
 import { authApi } from '../../services/api'
@@ -16,7 +16,6 @@ describe('authStore', () => {
     setActivePinia(createPinia())
     vi.mocked(authApi.me).mockReset()
     vi.mocked(authApi.providers).mockReset()
-    vi.mocked(authApi.testLogin).mockReset()
   })
 
   it('starts unchecked and anonymous', () => {
@@ -83,22 +82,12 @@ describe('authStore', () => {
     expect(auth.isAuthenticated).toBe(true)
   })
 
-  it('lists the providers the server offers', async () => {
-    vi.mocked(authApi.providers).mockResolvedValue({ providers: ['yandex', 'test'] })
+  it('lists the providers the server offers, development sign-ins included', async () => {
+    vi.mocked(authApi.providers).mockResolvedValue({ providers: ['yandex', 'dev', 'random'] })
     const auth = useAuth()
 
     await auth.fetchProviders()
 
-    expect(auth.providers).toEqual(['yandex', 'test'])
-  })
-
-  it('signs in the test user the same way as any other', async () => {
-    vi.mocked(authApi.testLogin).mockResolvedValue({ id: 'u9', name: 'Test user', email: null })
-    const auth = useAuth()
-
-    await auth.testLogin()
-
-    expect(auth.isAuthenticated).toBe(true)
-    expect(auth.displayName).toBe('Test user')
+    expect(auth.providers).toEqual(['yandex', 'dev', 'random'])
   })
 })

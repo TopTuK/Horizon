@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../../views/HomeView.vue', () => ({ default: { template: '<div>home</div>' } }))
 vi.mock('../../views/PlannerView.vue', () => ({ default: { template: '<div>planner</div>' } }))
 vi.mock('../../services/api', () => ({
-  authApi: { me: vi.fn(), providers: vi.fn(), testLogin: vi.fn(), logout: vi.fn() },
+  authApi: { me: vi.fn(), providers: vi.fn(), logout: vi.fn() },
 }))
 
 import { authApi } from '../../services/api'
