@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Download, LogOut, Pencil, RotateCcw, Upload, UserPlus } from 'lucide-vue-next'
 import { usePlanner } from '../stores/planner'
@@ -49,6 +49,14 @@ function onReset() {
 }
 
 const openPlan = computed(() => planner.plan)
+
+// The page is reused between plans, and the dialog loads its people only when it opens.
+watch(
+  () => openPlan.value?.id,
+  () => {
+    sharing.value = false
+  },
+)
 
 /** The switcher lists plans by name, so their order does not shift while someone works in one of them. */
 const switcherPlans = computed(() => [...plans.items].sort((a, b) => a.name.localeCompare(b.name)))

@@ -136,13 +136,25 @@ async def test_yandex_callback_signs_in_a_new_user(anon_client, db_session, monk
 
 
 @pytest.mark.parametrize(
-    "provider, token, sub, name",
+    "provider, token, sub, name, email",
     [
-        ("google", {"userinfo": {"sub": "g-777", "name": "Jane Doe", "email": "jane@gmail.com"}}, "google:g-777", "Jane Doe"),
-        ("oidc", {"userinfo": {"sub": "sub-1", "name": "Ola Nordmann", "email": "ola@example.org"}}, "sub-1", "Ola Nordmann"),
+        (
+            "google",
+            {"userinfo": {"sub": "g-777", "name": "Jane Doe", "email": "jane@gmail.com", "email_verified": True}},
+            "google:g-777",
+            "Jane Doe",
+            "jane@gmail.com",
+        ),
+        (
+            "oidc",
+            {"userinfo": {"sub": "sub-1", "name": "Ola Nordmann", "email": "ola@example.org", "email_verified": True}},
+            "sub-1",
+            "Ola Nordmann",
+            "ola@example.org",
+        ),
     ],
 )
-async def test_callback_signs_in_a_new_user(anon_client, db_session, monkeypatch, provider, token, sub, name):
+async def test_callback_signs_in_a_new_user(anon_client, db_session, monkeypatch, provider, token, sub, name, email):
     async def fake_token(request):
         return token
 
@@ -153,14 +165,14 @@ async def test_callback_signs_in_a_new_user(anon_client, db_session, monkeypatch
     assert resp.status_code == 303
     assert settings.SESSION_COOKIE_NAME in resp.cookies
     [user] = await users(db_session)
-    assert (user.sub, user.name) == (sub, name)
+    assert (user.sub, user.name, user.email) == (sub, name, email)
 
 
 async def test_signing_in_again_updates_the_profile_without_duplicating_the_user(anon_client, db_session, monkeypatch):
     tokens = iter(
         [
-            {"userinfo": {"sub": "g-777", "name": "Jane Doe", "email": "jane@gmail.com"}},
-            {"userinfo": {"sub": "g-777", "name": "Jane Smith", "email": "jane.smith@gmail.com"}},
+            {"userinfo": {"sub": "g-777", "name": "Jane Doe", "email": "jane@gmail.com", "email_verified": True}},
+            {"userinfo": {"sub": "g-777", "name": "Jane Smith", "email": "jane.smith@gmail.com", "email_verified": True}},
         ]
     )
 
@@ -174,6 +186,42 @@ async def test_signing_in_again_updates_the_profile_without_duplicating_the_user
 
     [user] = await users(db_session)
     assert (user.name, user.email) == ("Jane Smith", "jane.smith@gmail.com")
+
+
+@pytest.mark.parametrize("email_verified", [False, None])
+async def test_an_unverified_email_is_not_stored(anon_client, db_session, monkeypatch, email_verified):
+    userinfo = {"sub": "g-777", "name": "Jane Doe", "email": "jane@gmail.com"}
+    if email_verified is not None:
+        userinfo["email_verified"] = email_verified
+
+    async def fake_token(request):
+        return {"userinfo": userinfo}
+
+    monkeypatch.setattr(oauth.google, "authorize_access_token", fake_token)
+
+    assert (await anon_client.get(settings.GOOGLE_CALLBACK_PATH)).status_code == 303
+    [user] = await users(db_session)
+    assert user.email is None
+
+
+async def test_a_later_unverified_sign_in_clears_a_stored_email(anon_client, db_session, monkeypatch):
+    tokens = iter(
+        [
+            {"userinfo": {"sub": "g-777", "name": "Jane Doe", "email": "jane@gmail.com", "email_verified": True}},
+            {"userinfo": {"sub": "g-777", "name": "Jane Doe", "email": "other@gmail.com"}},
+        ]
+    )
+
+    async def fake_token(request):
+        return next(tokens)
+
+    monkeypatch.setattr(oauth.google, "authorize_access_token", fake_token)
+
+    for _ in range(2):
+        assert (await anon_client.get(settings.GOOGLE_CALLBACK_PATH)).status_code == 303
+
+    [user] = await users(db_session)
+    assert user.email is None
 
 
 async def test_a_callback_without_a_login_attempt_fails_closed(anon_client, db_session):

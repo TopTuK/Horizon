@@ -151,4 +151,55 @@ describe('plans', () => {
     expect(plansApi.removeEditor).toHaveBeenCalledWith('p1', 'me')
     expect(plans.items.map((p) => p.id)).toEqual(['p2'])
   })
+
+  it('does not restore a plan left while its list was loading', async () => {
+    let resolveList
+    vi.mocked(plansApi.list).mockReturnValue(new Promise((resolve) => {
+      resolveList = resolve
+    }))
+    const pending = plans.load()
+    plans.items = [summary({ role: 'editor' }), summary({ id: 'p2', role: 'owner' })]
+    vi.mocked(plansApi.removeEditor).mockResolvedValue(null)
+
+    await plans.leave('p1', 'me')
+    resolveList([summary({ id: 'p1', role: 'editor' }), summary({ id: 'p2', role: 'owner' })])
+    await pending
+
+    expect(plans.items.map((p) => p.id)).toEqual(['p2'])
+    expect(plans.loading).toBe(false)
+  })
+
+  it('keeps a plan when leaving it fails, and still applies an in-flight list', async () => {
+    let resolveList
+    vi.mocked(plansApi.list).mockReturnValue(new Promise((resolve) => {
+      resolveList = resolve
+    }))
+    const pending = plans.load()
+    plans.items = [summary({ role: 'editor' }), summary({ id: 'p2', role: 'owner' })]
+    vi.mocked(plansApi.removeEditor).mockRejectedValue(new Error('offline'))
+
+    await expect(plans.leave('p1', 'me')).rejects.toThrow('offline')
+    expect(plans.items.map((p) => p.id)).toEqual(['p1', 'p2'])
+
+    resolveList([summary({ id: 'p1', role: 'editor' }), summary({ id: 'p3', role: 'owner' })])
+    await pending
+
+    expect(plans.items.map((p) => p.id)).toEqual(['p1', 'p3'])
+  })
+
+  it('does not restore a plan deleted while its list was loading', async () => {
+    let resolveList
+    vi.mocked(plansApi.list).mockReturnValue(new Promise((resolve) => {
+      resolveList = resolve
+    }))
+    const pending = plans.load()
+    plans.items = [summary(), summary({ id: 'p2' })]
+    vi.mocked(plansApi.remove).mockResolvedValue(null)
+
+    await plans.remove('p1')
+    resolveList([summary(), summary({ id: 'p2' })])
+    await pending
+
+    expect(plans.items.map((p) => p.id)).toEqual(['p2'])
+  })
 })
