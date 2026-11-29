@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { AlertTriangle, Copy, LogOut, Pencil, Plus, Trash2, Upload } from 'lucide-vue-next'
+import { AlertTriangle, Copy, LogOut, Pencil, Plus, Trash2, Upload, UserPlus, UserMinus } from 'lucide-vue-next'
 import { useAuth } from '../stores/authStore'
 import { usePlans } from '../stores/plans'
 import {
@@ -15,6 +15,7 @@ import {
 import { timeAgo } from '../lib/format'
 import { initials } from '../lib/planning'
 import PlanNameDialog from '../components/PlanNameDialog.vue'
+import SharePlanDialog from '../components/SharePlanDialog.vue'
 // The feature cards show the same screenshots as the README (docs/screenshots). Copies live here so that
 // the app has everything it needs inside this folder.
 import poolShot from '../assets/resource-pool.png'
@@ -77,6 +78,7 @@ const busy = ref(false)
 const notice = ref('')
 const fileInput = ref(null)
 const renaming = ref(null)
+const sharing = ref(null)
 let noticeTimer = null
 
 function show(message) {
@@ -142,6 +144,11 @@ function remove(plan) {
   return run(() => plans.remove(plan.id), 'The plan could not be deleted.')
 }
 
+function leave(plan) {
+  if (!confirm(`Leave "${plan.name}"? You will no longer be able to open it.`)) return
+  return run(() => plans.leave(plan.id, auth.user.id), 'The plan could not be left.')
+}
+
 const saveBrowserPlan = () =>
   run(async () => {
     const data = browserPlan.value
@@ -152,10 +159,12 @@ const saveBrowserPlan = () =>
 
 const signOut = () => run(() => auth.logout(), 'Sign-out failed. Try again.')
 
-const describe = (plan) =>
-  `${plan.activity_count} ${plan.activity_count === 1 ? 'activity' : 'activities'} · ${plan.member_count} ${
+const describe = (plan) => {
+  const shared = plan.role === 'editor' ? 'Shared with you · ' : ''
+  return `${shared}${plan.activity_count} ${plan.activity_count === 1 ? 'activity' : 'activities'} · ${plan.member_count} ${
     plan.member_count === 1 ? 'person' : 'people'
   } · changed ${timeAgo(plan.updated_at)}`
+}
 
 onMounted(() => {
   document.title = 'Horizon · Roadmap Planner'
@@ -252,9 +261,15 @@ onBeforeUnmount(() => clearTimeout(noticeTimer))
                 <span class="block text-sm text-zinc-500">{{ describe(p) }}</span>
               </button>
               <div class="flex shrink-0 gap-1">
+                <button v-if="p.role === 'owner'" class="btn-icon" title="Share" @click="sharing = p"><UserPlus class="size-4" /></button>
                 <button class="btn-icon" title="Rename" @click="renaming = p"><Pencil class="size-4" /></button>
                 <button class="btn-icon" title="Duplicate" :disabled="busy" @click="duplicate(p)"><Copy class="size-4" /></button>
-                <button class="btn-icon hover:text-red-400" title="Delete" :disabled="busy" @click="remove(p)"><Trash2 class="size-4" /></button>
+                <button v-if="p.role === 'editor'" class="btn-icon" title="Leave" :disabled="busy" @click="leave(p)">
+                  <UserMinus class="size-4" />
+                </button>
+                <button v-else-if="p.role === 'owner'" class="btn-icon hover:text-red-400" title="Delete" :disabled="busy" @click="remove(p)">
+                  <Trash2 class="size-4" />
+                </button>
               </div>
             </div>
             <div v-if="plans.error" class="card p-8 text-center text-sm text-zinc-500">
@@ -302,6 +317,7 @@ onBeforeUnmount(() => clearTimeout(noticeTimer))
     </div>
 
     <PlanNameDialog v-if="renaming" :initial="renaming.name" @confirm="rename" @cancel="renaming = null" />
+    <SharePlanDialog v-if="sharing" :plan-id="sharing.id" :plan-name="sharing.name" @close="sharing = null" />
     <input ref="fileInput" type="file" accept="application/json,.json" class="hidden" @change="onImport" />
   </div>
 </template>

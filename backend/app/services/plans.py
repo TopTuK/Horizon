@@ -3,7 +3,7 @@
 import json
 
 from app.models.plan import Plan
-from app.schemas.plan import PlanOut, PlanSummary
+from app.schemas.plan import PlanOut, PlanRole, PlanSummary
 
 REQUIRED_ARRAYS = ("pools", "swimlanes", "activities")
 
@@ -50,10 +50,11 @@ def document_stats(data: dict) -> dict:
     }
 
 
-def to_summary(plan: Plan) -> PlanSummary:
+def to_summary(plan: Plan, role: PlanRole) -> PlanSummary:
     return PlanSummary(
         id=plan.id,
         name=plan.name,
+        role=role,
         revision=plan.revision,
         created_at=plan.created_at,
         updated_at=plan.updated_at,
@@ -61,5 +62,5 @@ def to_summary(plan: Plan) -> PlanSummary:
     )
 
 
-def to_out(plan: Plan) -> PlanOut:
-    return PlanOut(**to_summary(plan).model_dump(), data=plan.data)
+def to_out(plan: Plan, role: PlanRole) -> PlanOut:
+    return PlanOut(**to_summary(plan, role).model_dump(), data=plan.data)

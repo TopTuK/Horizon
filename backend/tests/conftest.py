@@ -54,7 +54,7 @@ def migrated_schema():
 
 async def clear_tables() -> None:
     async with AsyncSessionLocal() as session:
-        await session.execute(text("TRUNCATE TABLE plans, users RESTART IDENTITY CASCADE"))
+        await session.execute(text("TRUNCATE TABLE plan_editors, plans, users RESTART IDENTITY CASCADE"))
         await session.commit()
 
 

@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { defaultState } from '../lib/planDocument'
 import { plansApi } from '../services/api'
 
-/** The signed-in user's plans. Items are summaries in the server's order, most recently changed first. */
+/** Plans this account owns or was invited to edit. Items are summaries in the server's order, most recently changed first. */
 export const usePlans = defineStore('plans', () => {
   const items = ref([])
   const loaded = ref(false)
@@ -58,11 +58,45 @@ export const usePlans = defineStore('plans', () => {
     items.value = items.value.filter((p) => p.id !== id)
   }
 
+  function editors(id) {
+    return plansApi.editors(id)
+  }
+
+  function invite(id, email) {
+    return plansApi.invite(id, email)
+  }
+
+  function removeEditor(id, userId) {
+    return plansApi.removeEditor(id, userId)
+  }
+
+  /** Drops a plan this account was invited to edit. */
+  async function leave(id, userId) {
+    await plansApi.removeEditor(id, userId)
+    items.value = items.value.filter((p) => p.id !== id)
+  }
+
   /** Copies a plan under a name of its own and returns the copy. */
   async function duplicate(id) {
     const source = await plansApi.get(id)
     return create({ name: nextName(`${source.name} copy`), data: source.data })
   }
 
-  return { items, loaded, loading, error, load, nextName, create, touch, rename, remove, duplicate }
+  return {
+    items,
+    loaded,
+    loading,
+    error,
+    load,
+    nextName,
+    create,
+    touch,
+    rename,
+    remove,
+    duplicate,
+    editors,
+    invite,
+    removeEditor,
+    leave,
+  }
 })

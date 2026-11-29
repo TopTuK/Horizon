@@ -52,4 +52,7 @@ export const plansApi = {
     request('PUT', `/plans/${id}`, { body: { data, revision }, keepalive }),
   rename: (id, name) => request('PATCH', `/plans/${id}`, { body: { name } }),
   remove: (id) => request('DELETE', `/plans/${id}`),
+  editors: (id) => request('GET', `/plans/${id}/editors`),
+  invite: (id, email) => request('POST', `/plans/${id}/editors`, { body: { email } }),
+  removeEditor: (id, userId) => request('DELETE', `/plans/${id}/editors/${userId}`),
 }
