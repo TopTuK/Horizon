@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { endOfMonthISO, toISO } from '../calendar'
 import { makeCalendar } from '../workdays'
-import { applyMemberMonthShare, memberMonthQuota } from '../planning'
+import { applyMemberMonthShare, memberMonthPieces, memberMonthQuota, memberMonthShape } from '../planning'
 
 const cal = makeCalendar({})
 
@@ -115,5 +115,53 @@ describe('member month quota', () => {
 
     act.assignments = applyMemberMonthShare(act, ctx, 'm1', 2026, 1, 1)
     expect(shape(act.assignments)).toEqual([{ memberId: 'm1', share: 1, from: null, to: null }])
+  })
+})
+
+describe('member month shape', () => {
+  const ctx = context()
+
+  it('splits a month where the assignment ends on the 12th', () => {
+    const act = activity({
+      assignments: [{ id: 's1', memberId: 'm1', share: 1, from: null, to: '2026-01-12' }],
+    })
+    const month = memberMonthShape([act], ctx, 'm1', 2026)[0]
+    expect(month.runs).toEqual([
+      { from: '2026-01-01', to: '2026-01-12', share: 1 },
+      { from: '2026-01-13', to: lastWorking(2026, 0), share: 0 },
+    ])
+    expect(month.min).toBe(0)
+    expect(month.max).toBe(1)
+    expect(memberMonthPieces(act, ctx, 'm1', 2026, 0)).toMatchObject({
+      whole: false,
+      pieces: [{ id: 's1', share: 1, from: '2026-01-01', to: '2026-01-12' }],
+    })
+  })
+
+  it('adds two activities that cover the same days into one run', () => {
+    const first = activity({
+      id: 'a',
+      assignments: [{ id: 's1', memberId: 'm1', share: 0.5, from: null, to: null }],
+    })
+    const second = activity({
+      id: 'b',
+      assignments: [{ id: 's2', memberId: 'm1', share: 0.5, from: null, to: null }],
+    })
+    const month = memberMonthShape([first, second], ctx, 'm1', 2026)[0]
+    expect(month.runs).toEqual([{ from: firstWorking(2026, 0), to: lastWorking(2026, 0), share: 1 }])
+    expect(month.avg).toBe(1)
+  })
+
+  it('keeps a month before every activity as one run of zero', () => {
+    const act = activity({
+      start: '2026-06-01',
+      assignments: [{ id: 's1', memberId: 'm1', share: 1, from: null, to: null }],
+    })
+    const january = memberMonthShape([act], ctx, 'm1', 2026)[0]
+    expect(january.runs).toEqual([{ from: firstWorking(2026, 0), to: lastWorking(2026, 0), share: 0 }])
+    expect(january.min).toBe(0)
+    expect(january.max).toBe(0)
+    expect(memberMonthPieces(act, ctx, 'm1', 2026, 0)).toBeNull()
+    expect(memberMonthPieces(activity({ assignments: [{ id: 's1', memberId: 'm1', share: 1, from: null, to: null }] }), ctx, 'm1', 2026, 0).whole).toBe(true)
   })
 })
