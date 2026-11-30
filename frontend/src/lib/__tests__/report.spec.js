@@ -23,7 +23,6 @@ function reportFor(state, year, planName = 'Alpha') {
     pools: state.pools,
     members,
     cal: makeCalendar(state.dayOverrides || {}),
-    businessDays: state.businessDays,
   }
   const results = Object.fromEntries(state.activities.map((activity) => [activity.id, computeActivity(activity, ctx)]))
   const overloads = findOverloads(ctx, memberDailyLoad(results))
@@ -74,7 +73,6 @@ function plan() {
     assignments: [{ id: 's2', memberId: 'm1', share: 1, from: null, to: null }],
   }
   return {
-    businessDays: 221,
     dayOverrides: {},
     pools: [pool],
     swimlanes: [lane],
@@ -140,7 +138,6 @@ describe('buildPlanReport', () => {
       assignments: [{ id: `${id}-s`, memberId: 'm1', share: 1, from: null, to: null }],
     })
     const state = {
-      businessDays: 221,
       pools: [pool],
       swimlanes: [{ id: 'lane', name: 'P', color: '#818cf8' }],
       activities: [
@@ -165,7 +162,7 @@ describe('buildPlanReport', () => {
   })
 
   it('still describes an empty plan', () => {
-    const { report } = reportFor({ businessDays: 221, pools: [], swimlanes: [], activities: [] }, 2026, 'Empty')
+    const { report } = reportFor({ pools: [], swimlanes: [], activities: [] }, 2026, 'Empty')
     const html = renderReportHtml(report)
 
     expect(report.projects).toEqual([])
@@ -176,6 +173,8 @@ describe('buildPlanReport', () => {
     expect(html).toContain('No allocations.')
     expect(html).toContain('No one is over 1 FTE in this year.')
     expect(html).toContain('Distribution')
+    expect(html).toContain('working days in the calendar')
+    expect(html).not.toContain('business days')
   })
 })
 
@@ -196,16 +195,13 @@ describe('renderReportHtml', () => {
     expect(html).toContain('2026-11-30 13:05')
   })
 
-  it('escapes the year and the business-day setting when they are not numbers', () => {
+  it('escapes the year when it is not a number', () => {
     const report = reportFor(plan(), 2026).report
     report.year = '<year>'
-    report.businessDays = '<days>'
     const html = renderReportHtml(report)
 
     expect(html).toContain('&lt;year&gt;')
-    expect(html).toContain('&lt;days&gt;')
     expect(html).not.toContain('<year>')
-    expect(html).not.toContain('<days>')
   })
 })
 

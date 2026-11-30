@@ -26,17 +26,6 @@ function addPool() {
         </p>
       </div>
       <div class="flex flex-wrap items-end gap-3">
-        <label class="flex flex-col gap-1 text-xs text-zinc-500">
-          Business days / year (all pools)
-          <input
-            class="field w-40"
-            type="number"
-            min="0"
-            max="366"
-            :value="planner.state.businessDays"
-            @change="planner.setBusinessDays($event.target.value)"
-          />
-        </label>
         <form class="flex items-end gap-2" @submit.prevent="addPool">
           <label class="flex flex-col gap-1 text-xs text-zinc-500">
             New pool

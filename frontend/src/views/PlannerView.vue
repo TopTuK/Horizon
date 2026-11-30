@@ -12,6 +12,7 @@ import StatisticsSection from '../components/stats/StatisticsSection.vue'
 import DistributionSection from '../components/stats/DistributionSection.vue'
 import WorkingCalendarModal from '../components/calendar/WorkingCalendarModal.vue'
 import AbsenceModal from '../components/pools/AbsenceModal.vue'
+import MemberDistributionModal from '../components/stats/MemberDistributionModal.vue'
 import BurndownModal from '../components/gantt/BurndownModal.vue'
 
 const planner = usePlanner()
@@ -110,6 +111,7 @@ const loadMessages = {
       <ActivityEditor />
       <WorkingCalendarModal />
       <AbsenceModal />
+      <MemberDistributionModal />
       <BurndownModal />
     </template>
   </div>

@@ -24,6 +24,7 @@ const stubs = {
   ActivityEditor: true,
   WorkingCalendarModal: true,
   AbsenceModal: true,
+  MemberDistributionModal: true,
   BurndownModal: true,
 }
 

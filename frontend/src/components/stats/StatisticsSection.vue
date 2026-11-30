@@ -33,7 +33,6 @@ const poolStats = computed(() =>
       utilization: capacity ? allocated / capacity : 0,
       manDays: pool.members.reduce((s, m) => s + memberYearDays(planner.ctx, m, planner.year), 0),
       allocatedDays: avgHours ? allocated / avgHours : 0,
-      daysMismatch: planner.state.businessDays > calendarDays.value,
       overMonths,
       idleMonths,
     }
@@ -184,13 +183,6 @@ const yearTotals = computed(() => {
             <dd class="text-zinc-100">{{ s.pool.members.length }} · {{ fmtNum(poolDayHours(s.pool), 1) }} h/day</dd>
           </div>
           <div>
-            <dt class="text-xs text-zinc-500">Business days / person</dt>
-            <dd class="text-zinc-100">
-              {{ planner.state.businessDays }}
-              <span class="text-xs text-zinc-500">of {{ calendarDays }} in calendar</span>
-            </dd>
-          </div>
-          <div>
             <dt class="text-xs text-zinc-500">Available man-days</dt>
             <dd class="text-zinc-100">{{ fmtHours(s.manDays) }}</dd>
           </div>
@@ -211,9 +203,6 @@ const yearTotals = computed(() => {
         </dl>
 
         <div class="mt-4 space-y-1 border-t border-zinc-800 pt-3 text-xs">
-          <p v-if="s.daysMismatch" class="text-amber-300">
-            Business days ({{ planner.state.businessDays }}) exceed the calendar ({{ calendarDays }}); capacity is capped by the calendar.
-          </p>
           <p v-if="s.overMonths.length" class="text-red-300">
             Over-allocated: {{ s.overMonths.map((r) => `${MONTHS[r.month]} (${fmtNum(r.pools[s.p].load, 1)}/${s.pool.members.length})`).join(', ') }}
           </p>

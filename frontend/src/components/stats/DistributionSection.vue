@@ -14,7 +14,8 @@ const planner = usePlanner()
       </h2>
       <p class="text-sm text-zinc-500">
         How each pool and each person's time is split by month and by activity. Bars are the share of a full workload
-        (1 FTE) booked in the month; anything above the red line is over-allocated.
+        (1 FTE) booked in the month; anything above the red line is over-allocated. Click a person to edit how their
+        year is split by activity and month.
       </p>
     </div>
 

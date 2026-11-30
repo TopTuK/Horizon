@@ -87,7 +87,7 @@ describe('opening a plan', () => {
     vi.mocked(plansApi.get).mockResolvedValue(serverPlan({ data: { ...defaultState(), version: VERSION + 1 } }))
 
     await planner.openPlan('p1')
-    planner.state.businessDays = 100
+    planner.state.pools[0].name = 'Renamed'
     await vi.advanceTimersByTimeAsync(60000)
 
     expect(planner.loadStatus).toBe('unsupported')

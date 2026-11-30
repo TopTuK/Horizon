@@ -5,7 +5,7 @@ import { computeActivity, poolDayHours, poolMonthCapacity, poolYearHours } from 
 const HOURS = 6
 const WEEK = ['2026-01-05', '2026-01-06', '2026-01-07', '2026-01-08', '2026-01-09']
 
-function context(absences, businessDays = 221) {
+function context(absences) {
   const member = { id: 'm1', name: 'Developer 1', hoursPerDay: HOURS, absences }
   const pool = { id: 'dev', name: 'Developer Pool', color: '#818cf8', members: [member] }
   return {
@@ -14,7 +14,6 @@ function context(absences, businessDays = 221) {
       pools: [pool],
       members: { m1: { ...member, poolId: 'dev' } },
       cal: makeCalendar({}),
-      businessDays,
     },
   }
 }
@@ -27,7 +26,7 @@ describe('absences', () => {
   it('leaves capacity unchanged when nobody is away, and a weekend inside a range does not reduce it', () => {
     const { pool, ctx } = context([])
     expect(poolMonthCapacity(ctx, pool, 2026, 0)).toBe(poolDayHours(pool) * cal.monthCount(2026, 0))
-    expect(poolYearHours(ctx, pool, 2026)).toBe(poolDayHours(pool) * Math.min(221, cal.yearCount(2026)))
+    expect(poolYearHours(ctx, pool, 2026)).toBe(poolDayHours(pool) * cal.yearCount(2026))
 
     const weekend = context([range('2026-01-10', '2026-01-11')])
     expect(poolMonthCapacity(weekend.ctx, weekend.pool, 2026, 0)).toBe(poolMonthCapacity(ctx, pool, 2026, 0))
@@ -68,5 +67,42 @@ describe('absences', () => {
     expect(later.planned.dev).toBe(30)
     for (const iso of WEEK) expect(later.daily.m1?.[iso] || 0).toBe(0)
     expect(later.daily.m1['2026-01-12']).toBe(HOURS)
+  })
+
+  it('keeps a full-month 100% allocation at 100% committed through a week off', () => {
+    const act = {
+      id: 'a1',
+      mode: 'fixed',
+      start: '2026-01-01',
+      end: '2026-01-31',
+      assignments: [{ id: 's1', memberId: 'm1', share: 1, from: null, to: null }],
+    }
+    const present = computeActivity(act, context([]).ctx)
+    const away = computeActivity(act, context([range('2026-01-05', '2026-01-09')]).ctx)
+    const month = away.months['2026-01']
+    expect(month.members.m1.load).toBeCloseTo(1)
+    expect(month.pools.dev.load).toBeCloseTo(1)
+    const drop = WEEK.length * HOURS
+    expect(present.months['2026-01'].members.m1.hours - month.members.m1.hours).toBe(drop)
+    expect(present.planned.dev - away.planned.dev).toBe(drop)
+    for (const iso of WEEK) expect(away.daily.m1?.[iso] || 0).toBe(0)
+  })
+
+  it('does not shrink a partial-month share by the days off inside it', () => {
+    const { ctx } = context([range('2026-01-05', '2026-01-09')])
+    const act = {
+      id: 'a1',
+      mode: 'fixed',
+      start: '2026-01-05',
+      end: '2026-01-16',
+      assignments: [{ id: 's1', memberId: 'm1', share: 1, from: null, to: null }],
+    }
+    const result = computeActivity(act, ctx)
+    const span = [...ctx.cal.workingDaysBetween('2026-01-05', '2026-01-16')]
+    const mem = result.months['2026-01'].members.m1
+    expect(mem.fteDays).toBe(span.length)
+    expect(mem.hours).toBe((span.length - WEEK.length) * HOURS)
+    expect(mem.load).toBeCloseTo(span.length / ctx.cal.monthCount(2026, 0))
+    expect(result.months['2026-01'].pools.dev.load).toBeCloseTo(mem.load)
   })
 })
