@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { Scissors, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, Scissors, X } from 'lucide-vue-next'
 import { usePlanner } from '../../stores/planner'
 import { MONTHS, addDays, endOfMonthISO, formatDate, parseISO, toISO } from '../../lib/calendar'
 import { assignmentSpan, fmtHours, memberMonthPieces, memberMonthQuota, memberMonthShape } from '../../lib/planning'
@@ -20,6 +20,7 @@ const activityDraft = ref({ laneId: '', name: '', month: 0, from: '', to: '', pe
 const activityMessage = ref('')
 const splitOn = ref({})
 const splitNote = ref('')
+const collapsed = ref(new Set())
 
 const percentOf = (share) => Math.round(share * 100)
 
@@ -56,6 +57,7 @@ watch(
     activityMessage.value = ''
     splitOn.value = {}
     splitNote.value = ''
+    collapsed.value = new Set()
   },
   { immediate: true },
 )
@@ -127,6 +129,22 @@ const shapes = computed(() => {
   if (!person) return []
   return memberMonthShape(planner.state.activities, planner.ctx, person.id, planner.year)
 })
+
+const monthLanes = computed(() =>
+  MONTHS.map((label, month) => ({
+    month,
+    label,
+    shape: shapes.value[month] || null,
+    activities: rows.value.filter((row) => row.months[month]).map((row) => ({ ...row, detail: row.months[month] })),
+  })),
+)
+
+function toggleMonth(month) {
+  const next = new Set(collapsed.value)
+  if (next.has(month)) next.delete(month)
+  else next.add(month)
+  collapsed.value = next
+}
 
 const ranges = computed(() => {
   const person = member.value
@@ -356,14 +374,10 @@ function addRange() {
   rangeError.value = ''
 }
 
-function removeRow(row) {
-  extra.value = extra.value.filter((id) => id !== row.id)
+function clearMonth(row, month) {
   const person = member.value
-  if (!person) return
-  row.months.forEach((detail, month) => {
-    if (!detail?.pieces.some((piece) => piece.share > EPS)) return
-    planner.setMemberMonthShare(row.id, person.id, month, 0)
-  })
+  if (!person || !row.months[month]?.pieces.some((piece) => piece.share > EPS)) return
+  planner.setMemberMonthShare(row.id, person.id, month, 0)
 }
 
 function close() {
@@ -380,14 +394,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 <template>
   <Transition enter-from-class="opacity-0" leave-to-class="opacity-0" enter-active-class="transition duration-150" leave-active-class="transition duration-150">
     <div v-if="open && member" class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6 backdrop-blur-sm" @pointerdown.self="close">
-      <div class="flex max-h-full w-full max-w-[90rem] flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl shadow-black">
+      <div class="flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl shadow-black">
         <header class="flex items-start gap-4 border-b border-zinc-800 px-6 py-4">
           <div>
             <h2 class="text-base font-semibold text-zinc-100">{{ member.name }}</h2>
             <p class="text-xs text-zinc-500">
-              {{ pool?.name }} · {{ member.hoursPerDay }} h/day = 1 FTE · {{ planner.year }}. A percent on its own fills
-              the whole month. A percent with dates changes only that stretch, so a start or an end in the middle of the
-              month can be leveled.
+              {{ pool?.name }} · {{ member.hoursPerDay }} h/day = 1 FTE · {{ planner.year }}. Each month is a row, and the
+              activities inside it are how that month is filled. A percent on its own fills the whole month. A percent
+              with dates changes only that stretch.
             </p>
           </div>
           <button type="button" class="ml-auto text-zinc-500 hover:text-zinc-100" title="Close (Esc)" @click="close"><X class="size-5" /></button>
@@ -407,97 +421,79 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             <button class="btn" type="submit" :disabled="!pick" :class="!pick && 'opacity-50'">Add</button>
           </form>
 
-          <div class="overflow-x-auto rounded-lg border border-zinc-800">
-            <table class="w-full min-w-[56rem] border-collapse text-xs">
-              <thead>
-                <tr class="bg-zinc-900 text-[11px] text-zinc-500">
-                  <th class="sticky left-0 z-20 border-r border-zinc-800 bg-zinc-900 px-3 py-2 text-left font-medium">Activity</th>
-                  <th v-for="label in MONTHS" :key="label" class="px-1 py-2 text-center font-medium">{{ label }}</th>
-                  <th class="w-8" />
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="row in rows" :key="row.id" class="border-t border-zinc-900">
-                  <th class="sticky left-0 z-10 border-r border-zinc-800 bg-zinc-950 px-3 py-1.5 text-left font-normal">
-                    <div class="flex min-w-40 items-center gap-2">
-                      <span class="size-2 shrink-0 rounded-full" :style="{ background: row.laneColor }" />
-                      <span class="min-w-0">
-                        <span class="block truncate text-zinc-200" :title="row.name">{{ row.name }}</span>
-                        <span class="block truncate text-[10px] text-zinc-500">{{ row.laneName }}</span>
-                      </span>
-                    </div>
-                  </th>
-                  <td v-for="(detail, month) in row.months" :key="month" class="px-1 py-1 text-center align-top">
-                    <template v-if="detail">
+          <div class="overflow-hidden rounded-lg border border-zinc-800">
+            <section v-for="lane in monthLanes" :key="lane.month" class="border-b border-zinc-800 last:border-b-0">
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 bg-zinc-900 px-3 py-2">
+                <button type="button" class="text-zinc-500 hover:text-zinc-200" :title="collapsed.has(lane.month) ? 'Show activities' : 'Hide activities'" @click="toggleMonth(lane.month)">
+                  <component :is="collapsed.has(lane.month) ? ChevronRight : ChevronDown" class="size-4" />
+                </button>
+                <h3 class="w-10 text-sm font-semibold text-zinc-100">{{ lane.label }}</h3>
+                <template v-if="lane.shape">
+                  <span class="text-sm font-semibold" :class="shapeClass(lane.shape)" :title="lane.shape.max > 1.005 ? 'Over 1 FTE on some days' : lane.shape.min < 0.995 ? 'Some days are not fully distributed' : 'Fully distributed'">
+                    {{ percentOf(lane.shape.avg) }}%
+                  </span>
+                  <template v-if="lane.shape.runs.length > 1">
+                    <span v-for="run in lane.shape.runs" :key="run.from" class="text-[11px]" :class="runClass(run)">{{ runLabel(run) }}</span>
+                  </template>
+                  <span v-else-if="lane.shape.avg < 0.995" class="text-[11px] text-amber-300">{{ 100 - percentOf(lane.shape.avg) }}% free</span>
+                </template>
+              </div>
+              <div v-if="!collapsed.has(lane.month)">
+                <div
+                  v-for="row in lane.activities"
+                  :key="row.id"
+                  class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-zinc-900 py-1.5 pr-3 pl-10"
+                >
+                  <span class="size-2 shrink-0 rounded-full" :style="{ background: row.laneColor }" />
+                  <span class="min-w-0 w-40">
+                    <span class="block truncate text-sm text-zinc-200" :title="row.name">{{ row.name }}</span>
+                    <span class="block truncate text-[10px] text-zinc-500">{{ row.laneName }}</span>
+                  </span>
+                  <template v-if="row.detail.whole || !row.detail.pieces.length">
+                    <input
+                      class="field w-14 !px-1 !py-0 text-center text-xs"
+                      type="number"
+                      step="5"
+                      min="0"
+                      max="500"
+                      :data-month="lane.month"
+                      :value="percentOf(row.detail.whole ? row.detail.pieces[0].share : 0)"
+                      :aria-label="`${row.name} in ${lane.label}, percent of 1 FTE`"
+                      :title="cellTitle(row, lane.month)"
+                      @change="commit(row, lane.month, $event)"
+                    />
+                    <span class="text-[11px] text-zinc-500">whole month</span>
+                  </template>
+                  <div v-else class="flex flex-wrap items-center gap-3">
+                    <div v-for="piece in row.detail.pieces" :key="piece.id" class="flex items-center gap-1.5">
                       <input
-                        v-if="detail.whole || !detail.pieces.length"
                         class="field w-14 !px-1 !py-0 text-center text-xs"
                         type="number"
                         step="5"
-                        min="0"
+                        min="5"
                         max="500"
-                        :data-month="month"
-                        :value="percentOf(detail.whole ? detail.pieces[0].share : 0)"
-                        :aria-label="`${row.name} in ${MONTHS[month]}, percent of 1 FTE`"
-                        :title="cellTitle(row, month)"
-                        @change="commit(row, month, $event)"
+                        data-piece
+                        :value="percentOf(piece.share)"
+                        :aria-label="`${row.name} ${daySpan(piece.from, piece.to)}, percent of 1 FTE`"
+                        :title="pieceTitle(piece)"
+                        @change="commitPiece(row, piece, $event)"
                       />
-                      <div v-else class="space-y-1">
-                        <div v-for="piece in detail.pieces" :key="piece.id">
-                          <input
-                            class="field w-14 !px-1 !py-0 text-center text-xs"
-                            type="number"
-                            step="5"
-                            min="5"
-                            max="500"
-                            data-piece
-                            :value="percentOf(piece.share)"
-                            :aria-label="`${row.name} ${daySpan(piece.from, piece.to)}, percent of 1 FTE`"
-                            :title="pieceTitle(piece)"
-                            @change="commitPiece(row, piece, $event)"
-                          />
-                          <div class="text-[10px] leading-tight text-zinc-400" :title="pieceTitle(piece)">{{ daySpan(piece.from, piece.to) }}</div>
-                        </div>
-                      </div>
-                    </template>
-                    <span v-else class="text-zinc-600" title="Outside this activity">—</span>
-                  </td>
-                  <td class="px-1 text-center">
-                    <button
-                      type="button"
-                      class="text-zinc-600 hover:text-red-400"
-                      :title="`Clear ${row.name} for every month of ${planner.year}. Months in other years stay.`"
-                      @click="removeRow(row)"
-                    >
-                      <X class="size-3.5" />
-                    </button>
-                  </td>
-                </tr>
-                <tr v-if="!rows.length">
-                  <td :colspan="14" class="px-3 py-6 text-center text-sm text-zinc-500">
-                    No activities in {{ planner.year }}. Add one, then fill the months.
-                  </td>
-                </tr>
-              </tbody>
-              <tfoot v-if="rows.length">
-                <tr class="border-t border-zinc-800">
-                  <th class="sticky left-0 z-10 border-r border-zinc-800 bg-zinc-950 px-3 py-2 text-left font-medium text-zinc-400">Total</th>
-                  <td v-for="(shape, month) in shapes" :key="month" class="px-1 py-1.5 text-center align-top">
-                    <template v-if="!shape"><span class="text-zinc-600">—</span></template>
-                    <template v-else>
-                      <div class="font-semibold" :class="shapeClass(shape)" :title="shape.max > 1.005 ? 'Over 1 FTE on some days' : shape.min < 0.995 ? 'Some days are not fully distributed' : 'Fully distributed'">
-                        {{ percentOf(shape.avg) }}%
-                      </div>
-                      <template v-if="shape.runs.length > 1">
-                        <div v-for="run in shape.runs" :key="run.from" class="text-[10px] leading-tight" :class="runClass(run)">{{ runLabel(run) }}</div>
-                      </template>
-                      <div v-else-if="shape.avg < 0.995" class="text-[10px] text-amber-300">{{ 100 - percentOf(shape.avg) }}% free</div>
-                    </template>
-                  </td>
-                  <td />
-                </tr>
-              </tfoot>
-            </table>
+                      <span class="text-[11px] text-zinc-400" :title="pieceTitle(piece)">{{ daySpan(piece.from, piece.to) }}</span>
+                    </div>
+                  </div>
+                  <span class="text-[11px] text-zinc-500">{{ fmtHours(bookedHours(row.id, lane.month)) }} h</span>
+                  <button
+                    type="button"
+                    class="ml-auto text-zinc-600 hover:text-red-400"
+                    :title="`Clear ${row.name} in ${lane.label}`"
+                    @click="clearMonth(row, lane.month)"
+                  >
+                    <X class="size-3.5" />
+                  </button>
+                </div>
+                <p v-if="!lane.activities.length" class="border-t border-zinc-900 px-10 py-2 text-xs text-zinc-600">No activity this month.</p>
+              </div>
+            </section>
           </div>
 
           <section class="space-y-2">
