@@ -772,6 +772,67 @@ export function memberMonthQuota(act, ctx, memberId, year) {
 }
 
 /**
+ * This member's ranges inside one month of an activity, clipped to the month window.
+ * `null` when the activity does not cover the month. `whole` is true when exactly one range
+ * covers every working day of that window, so the month can be edited as a single quota.
+ * A piece's `from`/`to` are the days inside the window; `spanFrom`/`spanTo` are the range itself
+ * (`spanTo` null means open-ended).
+ */
+export function memberMonthPieces(act, ctx, memberId, year, month) {
+  const window = monthWindow(act, ctx, monthKey(year, month))
+  if (!window?.days.length) return null
+  const pieces = []
+  for (const a of act.assignments || []) {
+    if (a.memberId !== memberId || !(a.share > 0)) continue
+    const span = assignmentSpan(act, a)
+    if (span.from > window.to || (span.to && span.to < window.from)) continue
+    const from = span.from > window.from ? span.from : window.from
+    const to = !span.to || span.to > window.to ? window.to : span.to
+    if (to < from) continue
+    pieces.push({
+      id: a.id,
+      share: a.share,
+      from,
+      to,
+      covers: span.from <= window.from && (!span.to || span.to >= window.to),
+      spanFrom: span.from,
+      spanTo: span.to,
+    })
+  }
+  pieces.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0))
+  return { whole: pieces.length === 1 && pieces[0].covers, pieces }
+}
+
+/**
+ * How this person's nominal quota is spread across each month of `year`, summed over every activity.
+ * `{ min, max, avg, runs }` where `runs` are the contiguous working-day stretches of one total quota,
+ * `{ from, to, share }`. A day with no assignment is a run of 0. Absences do not change it.
+ * `null` when the month has no working day.
+ */
+export function memberMonthShape(activities, ctx, memberId, year) {
+  const list = activities || []
+  return Array.from({ length: 12 }, (_, month) => {
+    const days = [...ctx.cal.workingDaysBetween(toISO(year, month, 1), endOfMonthISO(year, month))]
+    if (!days.length) return null
+    let min = Infinity
+    let max = -Infinity
+    let total = 0
+    const runs = []
+    for (const day of days) {
+      let share = 0
+      for (const act of list) share += nominalShareOn(act, memberId, day)
+      if (share < min) min = share
+      if (share > max) max = share
+      total += share
+      const prev = runs[runs.length - 1]
+      if (prev && Math.abs(prev.share - share) < 1e-6) prev.to = day
+      else runs.push({ from: day, to: day, share })
+    }
+    return { min, max, avg: total / days.length, runs }
+  })
+}
+
+/**
  * Replaces this member's nominal quota inside one month with a single value and returns the
  * activity's next assignments. Ranges outside the month, and every other member's assignments, stay.
  * A share of 0 clears the month. Any other share snaps to the 5% grid (5%–500%).
