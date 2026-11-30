@@ -7,6 +7,7 @@ vi.mock('../../../services/api', () => ({
 }))
 
 import { usePlanner } from '../../../stores/planner'
+import { MONTHS } from '../../../lib/calendar'
 import MemberDistribution from '../MemberDistribution.vue'
 import MemberDistributionModal from '../MemberDistributionModal.vue'
 import PoolDistribution from '../PoolDistribution.vue'
@@ -40,17 +41,18 @@ describe('member distribution modal', () => {
     await flushPromises()
 
     expect(wrapper.get('h2').text()).toBe(person.name)
-    const inputs = () => wrapper.findAll('input[data-month]')
-    expect(inputs()).toHaveLength(12)
-    expect(inputs()[1].element.value).toBe('100')
+    const months = () => wrapper.findAll('input[data-month]')
+    const field = (name, month) => wrapper.get(`[aria-label="${name} in ${MONTHS[month]}, percent of 1 FTE"]`)
+    expect(months()).toHaveLength(12)
+    expect(field('Build', 1).element.value).toBe('100')
     expect(wrapper.find('select').text()).toContain('Later')
     expect(wrapper.find('select').text()).not.toContain('Build')
 
-    await inputs()[1].setValue('50')
-    await inputs()[1].trigger('change')
+    await field('Build', 1).setValue('50')
+    await field('Build', 1).trigger('change')
     await flushPromises()
 
-    expect(inputs()[1].element.value).toBe('50')
+    expect(field('Build', 1).element.value).toBe('50')
     expect(wrapper.text()).toContain('50% free')
     const february = planner.getActivity(build.id).assignments.find((a) => a.memberId === person.id && a.share === 0.5)
     expect(february.from.startsWith('2026-02')).toBe(true)
@@ -58,17 +60,17 @@ describe('member distribution modal', () => {
     await wrapper.get('select').setValue(later.id)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(inputs()).toHaveLength(24)
-    expect(inputs()[13].element.value).toBe('0')
+    expect(months()).toHaveLength(24)
+    expect(field('Later', 1).element.value).toBe('0')
 
-    await inputs()[13].setValue('40')
-    await inputs()[13].trigger('change')
+    await field('Later', 1).setValue('40')
+    await field('Later', 1).trigger('change')
     await flushPromises()
     expect(wrapper.text()).toContain('10% free')
 
-    await wrapper.get('button[title^="Clear Later"]').trigger('click')
+    await wrapper.get('button[title="Clear Later in Feb"]').trigger('click')
     await flushPromises()
-    expect(inputs()).toHaveLength(12)
+    expect(field('Later', 1).element.value).toBe('0')
     expect(planner.getActivity(later.id).assignments.filter((a) => a.memberId === person.id)).toEqual([])
     expect(wrapper.text()).toContain('50% free')
 
