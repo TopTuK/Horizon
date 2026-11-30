@@ -36,12 +36,10 @@ function drawHeader(doc, report) {
   doc.setFont(FONT, 'normal')
   doc.setFontSize(10)
   doc.setTextColor(82)
-  const capNote =
-    report.businessDays > report.calendarDays ? ' Capacity uses the calendar, because the business-day setting is higher.' : ''
   const lines = [
     `Horizon plan report | ${report.year}`,
     `Generated ${report.generatedAtLabel}`,
-    `${report.calendarDays} working days in the calendar | ${report.businessDays} business days.${capNote}`,
+    `${report.calendarDays} working days in the calendar.`,
     `${report.projectCount} projects | ${report.activityCount} activities | ${report.peopleCount} people`,
     `Activities are the whole plan. Hours booked in ${report.year}, utilization, and distribution are for ${report.year} only.`,
   ]

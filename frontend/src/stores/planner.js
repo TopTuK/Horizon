@@ -76,7 +76,6 @@ export const usePlanner = defineStore('planner', () => {
     pools: state.value.pools,
     members: members.value,
     cal: cal.value,
-    businessDays: state.value.businessDays,
   }))
 
   const year = computed({
@@ -134,10 +133,6 @@ export const usePlanner = defineStore('planner', () => {
 
   function getPool(id) {
     return state.value.pools.find((p) => p.id === id)
-  }
-
-  function setBusinessDays(v) {
-    state.value.businessDays = Math.max(0, Math.min(366, Math.round(Number(v) || 0)))
   }
 
   function addPool(name) {
@@ -821,7 +816,6 @@ export const usePlanner = defineStore('planner', () => {
     burndownId,
     getActivity,
     getPool,
-    setBusinessDays,
     addPool,
     updatePool,
     removePool,

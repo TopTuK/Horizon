@@ -17,9 +17,15 @@ describe('planDocument', () => {
   beforeEach(() => localStorage.clear())
 
   it('fills in defaults and gives every activity its assignments array', () => {
-    const document = normalizeDocument({ version: VERSION, pools: [], swimlanes: [], activities: [{ id: 'a1' }] })
+    const document = normalizeDocument({
+      version: VERSION,
+      businessDays: 180,
+      pools: [],
+      swimlanes: [],
+      activities: [{ id: 'a1' }],
+    })
 
-    expect(document.businessDays).toBe(defaultState().businessDays)
+    expect(document.businessDays).toBeUndefined()
     expect(document.dayOverrides).toEqual({})
     expect(document.activities).toEqual([{ id: 'a1', assignments: [] }])
     expect(normalizeDocument({ activities: [{ id: 'a1', assignments: [{ id: 'x' }] }] }).activities).toEqual([
@@ -38,7 +44,7 @@ describe('planDocument', () => {
     holiday.dayOverrides['2027-01-01'] = false
     expect(hasWork(holiday)).toBe(true)
 
-    expect(hasWork({ ...defaultState(), businessDays: 200 })).toBe(true)
+    expect(hasWork({ ...defaultState(), businessDays: 200 })).toBe(false)
     expect(hasWork({ ...defaultState(), swimlanes: [{ id: 'l1', name: 'KNIS' }] })).toBe(true)
 
     const away = defaultState()

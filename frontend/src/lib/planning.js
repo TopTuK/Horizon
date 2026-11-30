@@ -6,15 +6,16 @@ const EPS = 1e-9
 const OVER = 1 + 1e-6
 
 /*
- * All functions take a planning context: { pools, members, cal, businessDays }.
+ * All functions take a planning context: { pools, members, cal }.
  * - pools: [{ id, name, color, members: [{ id, name, hoursPerDay, absences }] }]
  * - members: index memberId -> { ...member, poolId }
  * - cal: makeCalendar() result that knows which individual days are working days
  * Absences are inclusive ranges { id, kind, from, to }. On a working day any range covers,
  * that person books nothing and adds nothing to capacity. A day in two ranges counts once.
+ * The assignment still counts toward that month's commitment at its share.
  * Activities carry assignments: [{ id, memberId, share, from, to }], where share is the part of
- * the member's FTE (efficient hours per day) spent on the activity on every working day of the
- * range [from, to] that the member is present. `to = null` on an estimated activity means
+ * the member's FTE (efficient hours per day) the activity takes on every working day of the
+ * range [from, to], including days the member is away. `to = null` on an estimated activity means
  * "until the estimate is covered".
  */
 
@@ -58,14 +59,13 @@ export function absentWorkingDays(cal, absences, from, to) {
   return days
 }
 
-/** Working days of the year that count toward this person's capacity, after the shared cap and time off. */
+/** Working days of the year that count toward this person's capacity, after time off. */
 export function memberYearDays(ctx, member, y) {
-  const capped = Math.min(ctx.businessDays, ctx.cal.yearCount(y))
   const absent = absentWorkingDays(ctx.cal, member?.absences, `${y}-01-01`, `${y}-12-31`).size
-  return Math.max(0, capped - absent)
+  return Math.max(0, ctx.cal.yearCount(y) - absent)
 }
 
-/** Yearly man-hours of the pool: each person's capped working days, minus the days they are away. */
+/** Yearly man-hours of the pool: each person's working days, minus the days they are away. */
 export function poolYearHours(ctx, pool, y) {
   return pool.members.reduce((s, m) => s + (m.hoursPerDay || 0) * memberYearDays(ctx, m, y), 0)
 }
@@ -112,8 +112,9 @@ function emptyMonth(ctx) {
 
 /**
  * Walks the activity day by day. Each working day every active assignment of a person who is
- * present books share × h/day; a day inside a vacation or absence books nothing. For an estimated
- * activity a pool stops booking (pro rata on its last day) once its estimate is covered.
+ * present books share × h/day. A day inside a vacation or absence books nothing and does not
+ * advance an estimate, but the assignment still adds its share to that month's commitment.
+ * For an estimated activity a pool stops booking (pro rata on its last day) once its estimate is covered.
  */
 export function computeActivity(act, ctx) {
   const fixed = act.mode === 'fixed'
@@ -156,9 +157,11 @@ export function computeActivity(act, ctx) {
     const month = (months[key] ||= emptyMonth(ctx))
     const people = (monthPeople[key] ||= byPool(ctx))
     const dayPools = byPool(ctx)
-    const active = asg.filter((a) => isActive(a, iso) && !isAbsent(ctx.members[a.memberId], iso))
+    const doneBefore = fixed ? null : { ...doneAt }
+    const covering = asg.filter((a) => isActive(a, iso))
+    const present = covering.filter((a) => !isAbsent(ctx.members[a.memberId], iso))
     const rates = byPool(ctx)
-    for (const a of active) rates[a.poolId] += a.share * a.hpd
+    for (const a of present) rates[a.poolId] += a.share * a.hpd
     lastRates = rates
     let worked = false
 
@@ -178,7 +181,7 @@ export function computeActivity(act, ctx) {
         }
       }
       let fte = 0
-      for (const a of active) {
+      for (const a of present) {
         if (a.poolId !== p) continue
         const hours = a.share * a.hpd * scale
         fte += a.share * scale
@@ -196,6 +199,14 @@ export function computeActivity(act, ctx) {
       month.pools[p].fteDays = (month.pools[p].fteDays || 0) + fte
       people[p] = Math.max(people[p], fte)
       if (hours > 0) worked = true
+    }
+    for (const a of covering) {
+      if (!isAbsent(ctx.members[a.memberId], iso)) continue
+      if (doneBefore?.[a.poolId]) continue
+      const mem = (month.members[a.memberId] ||= { share: 0, hours: 0, fteDays: 0, load: 0 })
+      mem.share = Math.max(mem.share, a.share)
+      mem.fteDays += a.share
+      month.pools[a.poolId].fteDays = (month.pools[a.poolId].fteDays || 0) + a.share
     }
     if (fixed || worked) {
       month.workingDays++

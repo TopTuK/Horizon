@@ -293,7 +293,6 @@ export function buildPlanReport({ planName, year, generatedAt, state, ctx, resul
     year,
     generatedAtLabel: formatGeneratedAt(when),
     calendarDays: ctx.cal?.yearCount?.(year) ?? 0,
-    businessDays: state.businessDays ?? 0,
     projectCount: (state.swimlanes || []).length,
     activityCount: activities.length,
     peopleCount: pools.reduce((sum, pool) => sum + (pool.members?.length || 0), 0),

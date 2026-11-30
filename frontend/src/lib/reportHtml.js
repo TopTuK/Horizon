@@ -216,10 +216,6 @@ th { background: #f4f4f5; font-weight: 600; }
 
 /** A complete HTML document for the report. Names are escaped. */
 export function renderReportHtml(report) {
-  const capNote =
-    report.businessDays > report.calendarDays
-      ? ' Capacity uses the calendar, because the business-day setting is higher.'
-      : ''
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -231,7 +227,7 @@ export function renderReportHtml(report) {
 <h1>${esc(report.planName)}</h1>
 <p class="meta">Horizon plan report | ${esc(report.year)}<br>
 Generated ${esc(report.generatedAtLabel)}<br>
-${report.calendarDays} working days in the calendar | ${esc(report.businessDays)} business days.${capNote}<br>
+${report.calendarDays} working days in the calendar.<br>
 ${report.projectCount} projects | ${report.activityCount} activities | ${report.peopleCount} people<br>
 Activities are the whole plan. Hours booked in ${esc(report.year)}, utilization, and distribution are for ${esc(report.year)} only.</p>
 ${peopleSection(report)}

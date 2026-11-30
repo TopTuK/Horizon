@@ -10,7 +10,6 @@ export const BROWSER_PLAN_KEY = 'horizon-state'
 export const LANE_COLORS = ['#818cf8', '#34d399', '#f472b6', '#fbbf24', '#38bdf8', '#a78bfa', '#fb7185', '#2dd4bf']
 export const POOL_COLORS = ['#818cf8', '#34d399', '#fbbf24', '#f472b6', '#38bdf8', '#fb7185', '#a78bfa', '#2dd4bf']
 export const DEFAULT_HOURS = 6
-const DEFAULT_BUSINESS_DAYS = 221
 
 function makeMembers(role, count, hoursPerDay = DEFAULT_HOURS) {
   return Array.from({ length: count }, (_, i) => ({ id: uid(), name: `${role} ${i + 1}`, hoursPerDay, absences: [] }))
@@ -23,8 +22,6 @@ function makePool(id, name, role, color, count, hoursPerDay) {
 export function defaultState() {
   return {
     version: VERSION,
-    /** Business days per year, shared by every pool (capped by the working calendar). */
-    businessDays: DEFAULT_BUSINESS_DAYS,
     pools: [
       makePool('dev', 'Developer Pool', 'Developer', POOL_COLORS[0], 8),
       makePool('test', 'Testing Pool', 'Tester', POOL_COLORS[1], 4),
@@ -52,12 +49,14 @@ function normalizePool(pool) {
 /** A stored document as the editor expects it: defaults for anything missing, an assignments array on every activity. */
 export function normalizeDocument(data) {
   const base = defaultState()
-  return {
+  const document = {
     ...base,
     ...data,
     pools: (data.pools ?? base.pools).map(normalizePool),
     activities: (data.activities || []).map((a) => ({ ...a, assignments: a.assignments || [] })),
   }
+  delete document.businessDays
+  return document
 }
 
 function isUntouchedPool(pool) {
@@ -77,7 +76,6 @@ export function hasWork(plan) {
     plan.activities.length > 0 ||
     plan.swimlanes.length > 0 ||
     Object.keys(plan.dayOverrides || {}).length > 0 ||
-    plan.businessDays !== DEFAULT_BUSINESS_DAYS ||
     plan.selectedYear !== defaultState().selectedYear ||
     plan.pools.length !== 2 ||
     !plan.pools.every(isUntouchedPool)
