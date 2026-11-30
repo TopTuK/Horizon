@@ -119,7 +119,7 @@ function activitiesSection(report) {
   }
   const body = rows.length ? rows : [note('No activities.', headers.length)]
   return `<h2>Activities</h2>
-<p class="meta">Every activity on the plan. Estimate, planned, and missing hours cover the whole activity. The last column is time booked in ${report.year}.</p>
+<p class="meta">Every activity on the plan. Estimate, planned, and missing hours cover the whole activity. The last column is time booked in ${esc(report.year)}.</p>
 ${table(headers, body)}`
 }
 
@@ -181,7 +181,7 @@ function distributionSection(report) {
   }
   const activityBody = activityRows.length ? activityRows : [note(`No allocations in ${report.year}.`, activityHeaders.length)]
   return `<h2>Distribution</h2>
-<p class="meta">How each pool and each person is booked in ${report.year}, as a share of a full workload. For a pool, 100% means everyone is fully booked. A red line on a bar marks 100% when the month runs over.</p>
+<p class="meta">How each pool and each person is booked in ${esc(report.year)}, as a share of a full workload. For a pool, 100% means everyone is fully booked. A red line on a bar marks 100% when the month runs over.</p>
 <div class="scroll">${table(headers, body, 'months')}</div>
 <h3>By activity</h3>
 <div class="scroll">${table(activityHeaders, activityBody, 'months')}</div>`
@@ -224,16 +224,16 @@ export function renderReportHtml(report) {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>${esc(report.planName)} | ${report.year} | Horizon</title>
+<title>${esc(report.planName)} | ${esc(report.year)} | Horizon</title>
 <style>${CSS}</style>
 </head>
 <body>
 <h1>${esc(report.planName)}</h1>
-<p class="meta">Horizon plan report | ${report.year}<br>
+<p class="meta">Horizon plan report | ${esc(report.year)}<br>
 Generated ${esc(report.generatedAtLabel)}<br>
-${report.calendarDays} working days in the calendar | ${report.businessDays} business days.${capNote}<br>
+${report.calendarDays} working days in the calendar | ${esc(report.businessDays)} business days.${capNote}<br>
 ${report.projectCount} projects | ${report.activityCount} activities | ${report.peopleCount} people<br>
-Activities are the whole plan. Hours booked in ${report.year}, utilization, and distribution are for ${report.year} only.</p>
+Activities are the whole plan. Hours booked in ${esc(report.year)}, utilization, and distribution are for ${esc(report.year)} only.</p>
 ${peopleSection(report)}
 ${activitiesSection(report)}
 ${allocationsSection(report)}

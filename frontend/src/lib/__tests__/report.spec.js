@@ -195,6 +195,18 @@ describe('renderReportHtml', () => {
     expect(html).not.toContain('1 Dec 2025')
     expect(html).toContain('2026-11-30 13:05')
   })
+
+  it('escapes the year and the business-day setting when they are not numbers', () => {
+    const report = reportFor(plan(), 2026).report
+    report.year = '<year>'
+    report.businessDays = '<days>'
+    const html = renderReportHtml(report)
+
+    expect(html).toContain('&lt;year&gt;')
+    expect(html).toContain('&lt;days&gt;')
+    expect(html).not.toContain('<year>')
+    expect(html).not.toContain('<days>')
+  })
 })
 
 describe('createReportPdf', () => {
