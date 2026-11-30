@@ -25,6 +25,8 @@ import {
 } from '../lib/planDocument'
 import { isMonthEditable } from '../components/gantt/editable'
 import { isDefaultWorking, makeCalendar } from '../lib/workdays'
+import { buildPlanReport, reportFilename } from '../lib/report'
+import { downloadReportHtml } from '../lib/reportHtml'
 import { plansApi } from '../services/api'
 import { usePlans } from './plans'
 
@@ -740,6 +742,30 @@ export const usePlanner = defineStore('planner', () => {
     downloadJson(state.value, `horizon-roadmap-${new Date().toISOString().slice(0, 10)}.json`)
   }
 
+  /** Downloads the open plan as an HTML or PDF report for the selected year. Does nothing until the plan is ready. */
+  async function downloadReport(format) {
+    if (loadStatus.value !== 'ready') return
+    const report = buildPlanReport({
+      planName: plan.value?.name || 'Plan',
+      year: year.value,
+      generatedAt: new Date(),
+      state: state.value,
+      ctx: ctx.value,
+      results: results.value,
+      load: load.value,
+      allocByActivity: allocByActivity.value,
+      overloads: overloads.value,
+    })
+    const ext = format === 'pdf' ? 'pdf' : 'html'
+    const filename = reportFilename(report.planName, report.year, ext)
+    if (format === 'pdf') {
+      const { downloadReportPdf } = await import('../lib/reportPdf')
+      await downloadReportPdf(report, filename)
+      return
+    }
+    downloadReportHtml(report, filename)
+  }
+
   /** Downloads a plan this editor cannot open, so that nothing is lost. */
   function exportUnreadable() {
     if (unreadable.value) downloadJson(unreadable.value.data, `horizon-plan-${unreadable.value.id}.json`)
@@ -841,6 +867,7 @@ export const usePlanner = defineStore('planner', () => {
     reloadFromServer,
     retrySave,
     exportJson,
+    downloadReport,
     exportUnreadable,
     importJson,
     reset,

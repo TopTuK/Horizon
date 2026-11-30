@@ -1,7 +1,7 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Download, LogOut, Pencil, RotateCcw, Upload, UserPlus } from 'lucide-vue-next'
+import { Download, FileText, LogOut, Pencil, RotateCcw, Upload, UserPlus } from 'lucide-vue-next'
 import { usePlanner } from '../stores/planner'
 import { usePlans } from '../stores/plans'
 import { useAuth } from '../stores/authStore'
@@ -18,6 +18,44 @@ const router = useRouter()
 const fileInput = ref(null)
 const renaming = ref(false)
 const sharing = ref(false)
+const reportOpen = ref(false)
+const reportBusy = ref(false)
+const reportRoot = ref(null)
+
+function onReportPointerDown(event) {
+  if (!reportRoot.value?.contains(event.target)) reportOpen.value = false
+}
+
+function onReportKey(event) {
+  if (event.key === 'Escape') reportOpen.value = false
+}
+
+watch(reportOpen, (open) => {
+  if (open) {
+    document.addEventListener('pointerdown', onReportPointerDown)
+    document.addEventListener('keydown', onReportKey)
+  } else {
+    document.removeEventListener('pointerdown', onReportPointerDown)
+    document.removeEventListener('keydown', onReportKey)
+  }
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onReportPointerDown)
+  document.removeEventListener('keydown', onReportKey)
+})
+
+async function onReport(format) {
+  reportOpen.value = false
+  if (format === 'pdf') reportBusy.value = true
+  try {
+    await planner.downloadReport(format)
+  } catch (err) {
+    alert(err.message || 'Could not build the report')
+  } finally {
+    reportBusy.value = false
+  }
+}
 
 const sections = [
   { id: 'pools', label: 'Resource Pool', icon: '/icons/pool.png' },
@@ -142,6 +180,27 @@ async function signOut() {
         <select v-model.number="planner.year" class="field" title="Planning year">
           <option v-for="y in YEARS" :key="y" :value="y">{{ y }}</option>
         </select>
+        <div v-if="planner.loadStatus === 'ready'" ref="reportRoot" class="relative">
+          <button
+            type="button"
+            class="btn disabled:cursor-not-allowed disabled:opacity-60"
+            :disabled="reportBusy"
+            aria-haspopup="menu"
+            :aria-expanded="reportOpen"
+            title="Download a report of this plan"
+            @click="reportOpen = !reportOpen"
+          >
+            <FileText class="size-4" /> {{ reportBusy ? 'Building…' : 'Report' }}
+          </button>
+          <div v-if="reportOpen" class="absolute right-0 z-50 mt-1 w-44 overflow-hidden rounded-md border border-zinc-800 bg-zinc-950 py-1 shadow-lg" role="menu">
+            <button type="button" class="block w-full px-3 py-1.5 text-left text-sm text-zinc-200 hover:bg-zinc-900" role="menuitem" @click="onReport('html')">
+              Download HTML
+            </button>
+            <button type="button" class="block w-full px-3 py-1.5 text-left text-sm text-zinc-200 hover:bg-zinc-900" role="menuitem" @click="onReport('pdf')">
+              Download PDF
+            </button>
+          </div>
+        </div>
         <button class="btn" title="Export JSON" @click="planner.exportJson()"><Download class="size-4" /> Export</button>
         <button class="btn" title="Import JSON" @click="fileInput.click()"><Upload class="size-4" /> Import</button>
         <button class="btn" title="Reset to defaults" @click="onReset"><RotateCcw class="size-4" /></button>
