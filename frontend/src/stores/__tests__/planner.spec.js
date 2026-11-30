@@ -5,7 +5,17 @@ vi.mock('../../services/api', () => ({
   plansApi: { get: vi.fn(), save: vi.fn(), rename: vi.fn(), list: vi.fn(), create: vi.fn(), remove: vi.fn() },
 }))
 
+vi.mock('../../lib/reportHtml', () => ({
+  downloadReportHtml: vi.fn(),
+}))
+
+vi.mock('../../lib/reportPdf', () => ({
+  downloadReportPdf: vi.fn(),
+}))
+
 import { plansApi } from '../../services/api'
+import { downloadReportHtml } from '../../lib/reportHtml'
+import { downloadReportPdf } from '../../lib/reportPdf'
 import { VERSION, defaultState } from '../../lib/planDocument'
 import { usePlanner } from '../planner'
 
@@ -37,6 +47,8 @@ beforeEach(() => {
   vi.mocked(plansApi.save).mockReset().mockResolvedValue(serverPlan({ revision: 4 }))
   vi.mocked(plansApi.rename).mockReset().mockResolvedValue(serverPlan({ name: 'Renamed' }))
   planner = usePlanner()
+  vi.mocked(downloadReportHtml).mockClear()
+  vi.mocked(downloadReportPdf).mockClear()
 })
 
 afterEach(() => {
@@ -304,5 +316,43 @@ describe('renaming', () => {
     await planner.rename('   ')
 
     expect(plansApi.rename).not.toHaveBeenCalled()
+  })
+})
+
+describe('reports', () => {
+  it('does not download while the plan is still loading', async () => {
+    let resolveGet = () => {}
+    vi.mocked(plansApi.get).mockReturnValue(new Promise((resolve) => (resolveGet = resolve)))
+    const opening = planner.openPlan('p1')
+    await settle()
+
+    expect(planner.loadStatus).toBe('loading')
+    await planner.downloadReport('html')
+    await planner.downloadReport('pdf')
+
+    expect(downloadReportHtml).not.toHaveBeenCalled()
+    expect(downloadReportPdf).not.toHaveBeenCalled()
+
+    resolveGet(serverPlan())
+    await opening
+  })
+
+  it('downloads the selected year as HTML or PDF once the plan is ready', async () => {
+    await planner.openPlan('p1')
+
+    await planner.downloadReport('html')
+
+    expect(downloadReportHtml).toHaveBeenCalledTimes(1)
+    expect(downloadReportPdf).not.toHaveBeenCalled()
+    const [report, filename] = vi.mocked(downloadReportHtml).mock.calls[0]
+    expect(report.planName).toBe('Roadmap')
+    expect(report.year).toBe(2026)
+    expect(filename).toBe('horizon-roadmap-2026.html')
+
+    await planner.downloadReport('pdf')
+
+    expect(downloadReportPdf).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(downloadReportPdf).mock.calls[0][1]).toBe('horizon-roadmap-2026.pdf')
+    expect(downloadReportHtml).toHaveBeenCalledTimes(1)
   })
 })
