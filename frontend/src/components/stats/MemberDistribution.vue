@@ -49,7 +49,12 @@ const chartOptions = histogramOptions({
 
 <template>
   <div class="rounded-lg border border-zinc-800/80 bg-zinc-950/40 p-3">
-    <div class="mb-2 flex items-center gap-2">
+    <button
+      type="button"
+      class="mb-2 flex w-full items-center gap-2 rounded-md text-left transition hover:bg-zinc-800/50"
+      title="Edit how this year is split by activity and month"
+      @click="planner.openDistribution(member.id)"
+    >
       <span
         class="flex size-7 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold"
         :style="{ borderColor: pool.color + '66', background: pool.color + '1a', color: pool.color }"
@@ -68,7 +73,7 @@ const chartOptions = histogramOptions({
         title="Booked hours / yearly capacity"
         >{{ fmtNum(utilization * 100, 0) }}%</span
       >
-    </div>
+    </button>
     <div class="relative h-36 w-full">
       <Bar
         v-if="allocated"

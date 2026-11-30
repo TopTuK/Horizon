@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { YEARS, addDays, diffDays, endOfMonthISO, monthKey, parseKey, toISO } from '../lib/calendar'
 import {
   activityAllocations,
+  applyMemberMonthShare,
   assignmentSpan,
   buildAssignments,
   computeActivity,
@@ -62,6 +63,7 @@ export const usePlanner = defineStore('planner', () => {
   const expanded = ref({})
   const calendarModal = ref({ open: false, month: null })
   const absenceModal = ref({ open: false, memberId: null })
+  const distributionModal = ref({ open: false, memberId: null })
   const burndownId = ref(null)
 
   const cal = computed(() => makeCalendar(state.value.dayOverrides))
@@ -241,6 +243,24 @@ export const usePlanner = defineStore('planner', () => {
 
   function closeAbsences() {
     absenceModal.value = { open: false, memberId: null }
+  }
+
+  function openDistribution(memberId) {
+    if (!memberRecord(memberId)) return
+    distributionModal.value = { open: true, memberId }
+  }
+
+  function closeDistribution() {
+    distributionModal.value = { open: false, memberId: null }
+  }
+
+  /** `percent` is the quota for that month as a percent of 1 FTE. 0 clears the month. */
+  function setMemberMonthShare(actId, memberId, month, percent) {
+    const a = getActivity(actId)
+    const monthIndex = Number(month)
+    const quota = Number(percent)
+    if (!a || !members.value[memberId] || !Number.isInteger(monthIndex) || monthIndex < 0 || monthIndex > 11 || !Number.isFinite(quota)) return
+    a.assignments = applyMemberMonthShare(a, ctx.value, memberId, year.value, monthIndex, quota / 100)
   }
 
   function addAbsence(memberId, { kind, from, to }) {
@@ -652,6 +672,7 @@ export const usePlanner = defineStore('planner', () => {
     await flushSave()
     close()
     absenceModal.value = { open: false, memberId: null }
+    distributionModal.value = { open: false, memberId: null }
     const token = ++loadId
     loadStatus.value = 'loading'
     loadError.value = null
@@ -813,6 +834,7 @@ export const usePlanner = defineStore('planner', () => {
     expanded,
     calendarModal,
     absenceModal,
+    distributionModal,
     burndownId,
     getActivity,
     getPool,
@@ -828,6 +850,9 @@ export const usePlanner = defineStore('planner', () => {
     openCalendar,
     openAbsences,
     closeAbsences,
+    openDistribution,
+    closeDistribution,
+    setMemberMonthShare,
     addAbsence,
     updateAbsence,
     removeAbsence,

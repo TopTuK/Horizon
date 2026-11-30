@@ -88,14 +88,14 @@ const chartOptions = histogramOptions({
           <span class="shrink-0 text-zinc-500">· {{ a.laneName }}</span>
         </button>
       </div>
-
-      <div class="mt-4 grid gap-3 grid-cols-[repeat(auto-fill,minmax(400px,1fr))]">
-        <MemberDistribution v-for="m in pool.members" :key="m.id" :member="m" :pool="pool" :hidden="hidden" />
-      </div>
-      <p v-if="!pool.members.length" class="mt-4 text-sm text-zinc-500">Pool is empty.</p>
     </template>
     <p v-else class="text-sm text-zinc-500">
       No allocations in {{ planner.year }}. Assign people to activities in the Smart Gantt chart to see them here.
     </p>
+
+    <div v-if="pool.members.length" class="mt-4 grid gap-3 grid-cols-[repeat(auto-fill,minmax(400px,1fr))]">
+      <MemberDistribution v-for="m in pool.members" :key="m.id" :member="m" :pool="pool" :hidden="hidden" />
+    </div>
+    <p v-else class="mt-4 text-sm text-zinc-500">Pool is empty.</p>
   </div>
 </template>

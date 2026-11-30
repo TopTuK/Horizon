@@ -740,6 +740,72 @@ export function buildAssignments(act, ctx, { memberIds, share }) {
   return [...kept, ...[...selected].map((memberId) => ({ id: uid(), memberId, share: s, from: act.start, to }))]
 }
 
+/** Snaps a quota onto the 5% grid. Zero and below clear the month; anything else is from 5% to 500%. */
+function clampQuota(share) {
+  const n = Number(share)
+  if (!(n > 0)) return 0
+  return Math.min(5, Math.max(SHARE_STEP, roundShare(n)))
+}
+
+/**
+ * Nominal quota of one member across the twelve months of `year`.
+ * Each entry is `{ share, flat }` or `null` when the activity does not cover that month.
+ * `share` is the average nominal quota over the month's working days inside the activity
+ * (a fraction of 1 FTE). `flat` is false when that quota is not the same on every one of those days.
+ * Absences do not change it: this is the assignment quota, not the hours actually booked.
+ */
+export function memberMonthQuota(act, ctx, memberId, year) {
+  return Array.from({ length: 12 }, (_, month) => {
+    const window = monthWindow(act, ctx, monthKey(year, month))
+    if (!window?.days.length) return null
+    let sum = 0
+    let first = null
+    let flat = true
+    for (const day of window.days) {
+      const share = nominalShareOn(act, memberId, day)
+      if (first === null) first = share
+      else if (Math.abs(share - first) > 1e-6) flat = false
+      sum += share
+    }
+    return { share: sum / window.days.length, flat }
+  })
+}
+
+/**
+ * Replaces this member's nominal quota inside one month with a single value and returns the
+ * activity's next assignments. Ranges outside the month, and every other member's assignments, stay.
+ * A share of 0 clears the month. Any other share snaps to the 5% grid (5%–500%).
+ * An open-ended estimate keeps its tail after the month. Returns the current assignments unchanged
+ * when the activity does not cover the month.
+ */
+export function applyMemberMonthShare(act, ctx, memberId, year, month, share) {
+  const current = act.assignments || []
+  const window = monthWindow(act, ctx, monthKey(year, month))
+  if (!window?.days.length) return current
+  const quota = clampQuota(share)
+
+  let intervals = memberIntervals(act, memberId)
+  intervals = splitIntervals(intervals, window.from, ctx.cal)
+  intervals = splitIntervals(intervals, ctx.cal.nextWorking(addDays(window.to, 1)), ctx.cal)
+  intervals = intervals.filter((iv) => !overlapsWindow(iv, window.from, window.to))
+  if (quota > 0) intervals.push({ id: uid(), memberId, share: quota, from: window.from, to: window.to })
+  const next = coalesceIntervals(intervals, ctx.cal).map((iv) => toStoredAssignment(act, iv))
+
+  const assignments = []
+  let placed = false
+  for (const a of current) {
+    if (a.memberId !== memberId) {
+      assignments.push(a)
+      continue
+    }
+    if (placed) continue
+    placed = true
+    assignments.push(...next)
+  }
+  if (!placed) assignments.push(...next)
+  return assignments
+}
+
 const BURNDOWN_MAX_POINTS = 180
 
 export function hasBurndown(act, result) {
