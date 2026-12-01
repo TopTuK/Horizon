@@ -4,6 +4,7 @@ import { YEARS, addDays, diffDays, endOfMonthISO, monthKey, parseKey, toISO } fr
 import {
   activityAllocations,
   applyMemberMonthShare,
+  applyMemberSpanShare,
   assignmentSpan,
   buildAssignments,
   computeActivity,
@@ -63,7 +64,7 @@ export const usePlanner = defineStore('planner', () => {
   const expanded = ref({})
   const calendarModal = ref({ open: false, month: null })
   const absenceModal = ref({ open: false, memberId: null })
-  const distributionModal = ref({ open: false, memberId: null })
+  const distributionModal = ref({ open: false, memberId: null, month: null })
   const burndownId = ref(null)
 
   const cal = computed(() => makeCalendar(state.value.dayOverrides))
@@ -245,13 +246,15 @@ export const usePlanner = defineStore('planner', () => {
     absenceModal.value = { open: false, memberId: null }
   }
 
-  function openDistribution(memberId) {
+  function openDistribution(memberId, month = 0) {
     if (!memberRecord(memberId)) return
-    distributionModal.value = { open: true, memberId }
+    const monthIndex = Number(month)
+    const m = Number.isInteger(monthIndex) && monthIndex >= 0 && monthIndex <= 11 ? monthIndex : 0
+    distributionModal.value = { open: true, memberId, month: m }
   }
 
   function closeDistribution() {
-    distributionModal.value = { open: false, memberId: null }
+    distributionModal.value = { open: false, memberId: null, month: null }
   }
 
   /** `percent` is the quota for that month as a percent of 1 FTE. 0 clears the month. */
@@ -261,6 +264,14 @@ export const usePlanner = defineStore('planner', () => {
     const quota = Number(percent)
     if (!a || !members.value[memberId] || !Number.isInteger(monthIndex) || monthIndex < 0 || monthIndex > 11 || !Number.isFinite(quota)) return
     a.assignments = applyMemberMonthShare(a, ctx.value, memberId, year.value, monthIndex, quota / 100)
+  }
+
+  /** `percent` is the quota for the inclusive span as a percent of 1 FTE. 0 clears those days. */
+  function setMemberSpanShare(actId, memberId, from, to, percent) {
+    const a = getActivity(actId)
+    const quota = Number(percent)
+    if (!a || !members.value[memberId] || typeof from !== 'string' || typeof to !== 'string' || !Number.isFinite(quota)) return
+    a.assignments = applyMemberSpanShare(a, ctx.value, memberId, from, to, quota / 100)
   }
 
   function addAbsence(memberId, { kind, from, to }) {
@@ -672,7 +683,7 @@ export const usePlanner = defineStore('planner', () => {
     await flushSave()
     close()
     absenceModal.value = { open: false, memberId: null }
-    distributionModal.value = { open: false, memberId: null }
+    distributionModal.value = { open: false, memberId: null, month: null }
     const token = ++loadId
     loadStatus.value = 'loading'
     loadError.value = null
@@ -853,6 +864,7 @@ export const usePlanner = defineStore('planner', () => {
     openDistribution,
     closeDistribution,
     setMemberMonthShare,
+    setMemberSpanShare,
     addAbsence,
     updateAbsence,
     removeAbsence,

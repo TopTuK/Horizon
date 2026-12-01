@@ -37,14 +37,17 @@ const overMonths = computed(() =>
 const chartData = computed(() =>
   histogramData(planner.allocByActivity, series.value, { hidden: props.hidden, barThickness: 18 }),
 )
-const chartOptions = histogramOptions({
-  year: () => planner.year,
-  label: (c) => `${c.dataset.label} · ${c.dataset.laneName}: ${shareLine(c.parsed.y, c.dataset.hours[c.dataIndex])}`,
-  footer: (items) => {
-    const [pct, hours] = sumItems(items)
-    return `Total ${shareLine(pct, hours)} of 1 FTE${pct > 100.5 ? ' · over 1 FTE' : ''}`
-  },
-})
+const chartOptions = computed(() =>
+  histogramOptions({
+    year: () => planner.year,
+    label: (c) => `${c.dataset.label} · ${c.dataset.laneName}: ${shareLine(c.parsed.y, c.dataset.hours[c.dataIndex])}`,
+    footer: (items) => {
+      const [pct, hours] = sumItems(items)
+      return `Total ${shareLine(pct, hours)} of 1 FTE${pct > 100.5 ? ' · over 1 FTE' : ''}`
+    },
+    onBarClick: (month) => planner.openDistribution(props.member.id, month),
+  }),
+)
 </script>
 
 <template>
@@ -52,7 +55,7 @@ const chartOptions = histogramOptions({
     <button
       type="button"
       class="mb-2 flex w-full items-center gap-2 rounded-md text-left transition hover:bg-zinc-800/50"
-      title="Edit how this year is split by activity and month"
+      title="Open this person's year, starting in January"
       @click="planner.openDistribution(member.id)"
     >
       <span
@@ -74,7 +77,7 @@ const chartOptions = histogramOptions({
         >{{ fmtNum(utilization * 100, 0) }}%</span
       >
     </button>
-    <div class="relative h-36 w-full">
+    <div class="relative h-36 w-full" title="Click a month to level that month">
       <Bar
         v-if="allocated"
         :data="chartData"

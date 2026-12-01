@@ -51,12 +51,23 @@ export function histogramData(alloc, series, { hidden = new Set(), scale = 1, ba
 /**
  * Chart.js options of an allocation histogram: stacked % of FTE with the 100% line in red.
  * `label` formats one activity line of the tooltip, `footer` its total.
+ * `onBarClick`, when set, receives the month index of a bar. Pool charts leave it unset.
  */
-export function histogramOptions({ year, label, footer }) {
+export function histogramOptions({ year, label, footer, onBarClick }) {
   return {
     responsive: true,
     maintainAspectRatio: false,
     animation: false,
+    ...(onBarClick
+      ? {
+          onClick(_event, elements) {
+            if (elements?.length) onBarClick(elements[0].index)
+          },
+          onHover(_event, elements, chart) {
+            if (chart?.canvas) chart.canvas.style.cursor = elements?.length ? 'pointer' : 'default'
+          },
+        }
+      : {}),
     // Top padding keeps the highest tick label (e.g. "100%") inside the canvas.
     layout: { padding: { top: 8 } },
     interaction: { mode: 'allocation', intersect: false },
