@@ -833,23 +833,37 @@ export function memberMonthShape(activities, ctx, memberId, year) {
 }
 
 /**
- * Replaces this member's nominal quota inside one month with a single value and returns the
- * activity's next assignments. Ranges outside the month, and every other member's assignments, stay.
- * A share of 0 clears the month. Any other share snaps to the 5% grid (5%–500%).
- * An open-ended estimate keeps its tail after the month. Returns the current assignments unchanged
- * when the activity does not cover the month.
+ * Replaces this member's nominal quota on the working days from `from` through `to` and returns the
+ * activity's next assignments. The span is clipped to the activity: not before its start, and not
+ * past a fixed activity's end. A share of 0 clears those days. Any other share snaps to the 5% grid
+ * (5%–500%). Ranges outside the span, every other member's assignments, and an open-ended estimate's
+ * tail after the span stay. Returns the current assignments unchanged when the span has no working
+ * day inside the activity.
  */
-export function applyMemberMonthShare(act, ctx, memberId, year, month, share) {
+export function applyMemberSpanShare(act, ctx, memberId, from, to, share) {
   const current = act.assignments || []
-  const window = monthWindow(act, ctx, monthKey(year, month))
-  if (!window?.days.length) return current
-  const quota = clampQuota(share)
+  if (!from || !to || to < from) return current
 
+  const fixed = act.mode === 'fixed'
+  const actEnd = act.end && act.end >= act.start ? act.end : act.start
+  let spanFrom = from > act.start ? from : act.start
+  let spanTo = to
+  if (fixed) {
+    if (spanFrom > actEnd) return current
+    if (spanTo > actEnd) spanTo = actEnd
+  }
+  if (spanTo < spanFrom) return current
+
+  spanFrom = ctx.cal.nextWorking(spanFrom)
+  spanTo = ctx.cal.prevWorking(spanTo)
+  if (spanTo < spanFrom || spanFrom > to || (fixed && spanFrom > actEnd)) return current
+
+  const quota = clampQuota(share)
   let intervals = memberIntervals(act, memberId)
-  intervals = splitIntervals(intervals, window.from, ctx.cal)
-  intervals = splitIntervals(intervals, ctx.cal.nextWorking(addDays(window.to, 1)), ctx.cal)
-  intervals = intervals.filter((iv) => !overlapsWindow(iv, window.from, window.to))
-  if (quota > 0) intervals.push({ id: uid(), memberId, share: quota, from: window.from, to: window.to })
+  intervals = splitIntervals(intervals, spanFrom, ctx.cal)
+  intervals = splitIntervals(intervals, ctx.cal.nextWorking(addDays(spanTo, 1)), ctx.cal)
+  intervals = intervals.filter((iv) => !overlapsWindow(iv, spanFrom, spanTo))
+  if (quota > 0) intervals.push({ id: uid(), memberId, share: quota, from: spanFrom, to: spanTo })
   const next = coalesceIntervals(intervals, ctx.cal).map((iv) => toStoredAssignment(act, iv))
 
   const assignments = []
@@ -865,6 +879,20 @@ export function applyMemberMonthShare(act, ctx, memberId, year, month, share) {
   }
   if (!placed) assignments.push(...next)
   return assignments
+}
+
+/**
+ * Replaces this member's nominal quota inside one month with a single value and returns the
+ * activity's next assignments. Ranges outside the month, and every other member's assignments, stay.
+ * A share of 0 clears the month. Any other share snaps to the 5% grid (5%–500%).
+ * An open-ended estimate keeps its tail after the month. Returns the current assignments unchanged
+ * when the activity does not cover the month.
+ */
+export function applyMemberMonthShare(act, ctx, memberId, year, month, share) {
+  const current = act.assignments || []
+  const window = monthWindow(act, ctx, monthKey(year, month))
+  if (!window?.days.length) return current
+  return applyMemberSpanShare(act, ctx, memberId, window.from, window.to, share)
 }
 
 const BURNDOWN_MAX_POINTS = 180

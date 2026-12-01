@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { endOfMonthISO, toISO } from '../calendar'
 import { makeCalendar } from '../workdays'
-import { applyMemberMonthShare, memberMonthPieces, memberMonthQuota, memberMonthShape } from '../planning'
+import { applyMemberMonthShare, applyMemberSpanShare, computeActivity, memberMonthPieces, memberMonthQuota, memberMonthShape } from '../planning'
 
 const cal = makeCalendar({})
 
@@ -163,5 +163,65 @@ describe('member month shape', () => {
     expect(january.max).toBe(0)
     expect(memberMonthPieces(act, ctx, 'm1', 2026, 0)).toBeNull()
     expect(memberMonthPieces(activity({ assignments: [{ id: 's1', memberId: 'm1', share: 1, from: null, to: null }] }), ctx, 'm1', 2026, 0).whole).toBe(true)
+  })
+})
+
+describe('member span quota', () => {
+  const ctx = context()
+
+  it('changes one span of a fixed activity and leaves its dates and the other person', () => {
+    const other = { id: 's2', memberId: 'm2', share: 1, from: null, to: null }
+    const act = activity({
+      start: '2026-01-01',
+      end: '2026-03-31',
+      assignments: [{ id: 's1', memberId: 'm1', share: 1, from: null, to: null }, other],
+    })
+    act.assignments = applyMemberSpanShare(act, ctx, 'm1', '2026-02-02', '2026-02-06', 0.5)
+    expect(act.start).toBe('2026-01-01')
+    expect(act.end).toBe('2026-03-31')
+    expect(shape(act.assignments.filter((a) => a.memberId === 'm1'))).toEqual([
+      { memberId: 'm1', share: 1, from: null, to: '2026-01-30' },
+      { memberId: 'm1', share: 0.5, from: '2026-02-02', to: '2026-02-06' },
+      { memberId: 'm1', share: 1, from: '2026-02-09', to: null },
+    ])
+    expect(act.assignments.find((a) => a.memberId === 'm2')).toBe(other)
+  })
+
+  it('leaves a span outside the activity, or a weekend, unchanged', () => {
+    const assignments = [{ id: 's1', memberId: 'm1', share: 1, from: null, to: null }]
+    const later = activity({ start: '2026-06-01', assignments })
+    expect(applyMemberSpanShare(later, ctx, 'm1', '2026-01-05', '2026-01-09', 0.5)).toBe(assignments)
+
+    const covered = activity({ assignments: [{ id: 's1', memberId: 'm1', share: 1, from: null, to: null }] })
+    expect(applyMemberSpanShare(covered, ctx, 'm1', '2026-01-03', '2026-01-04', 0.5)).toBe(covered.assignments)
+  })
+
+  it('moves an estimate end when the quota changes, and books nothing on an absence inside the span', () => {
+    const away = context()
+    away.members.m1.absences = [{ id: 'off', kind: 'absence', from: '2026-01-07', to: '2026-01-07' }]
+    const act = activity({
+      mode: 'estimate',
+      start: '2026-01-05',
+      end: null,
+      estimate: { dev: 30 },
+      assignments: [{ id: 's1', memberId: 'm1', share: 1, from: null, to: null }],
+    })
+    const before = computeActivity(act, away)
+    expect(before.end).toBe('2026-01-12')
+    expect(before.daily.m1?.['2026-01-07'] || 0).toBe(0)
+
+    act.assignments = applyMemberSpanShare(act, away, 'm1', '2026-01-05', '2026-01-16', 0.5)
+    const halved = computeActivity(act, away)
+    expect(halved.end).toBe('2026-01-19')
+    expect(halved.daily.m1['2026-01-05']).toBe(3)
+    expect(halved.daily.m1?.['2026-01-07'] || 0).toBe(0)
+
+    act.assignments = applyMemberSpanShare(act, away, 'm1', '2026-01-05', '2026-01-09', 1)
+    const raised = computeActivity(act, away)
+    expect(raised.end).toBe('2026-01-13')
+    expect(raised.end < halved.end).toBe(true)
+    expect(raised.daily.m1?.['2026-01-07'] || 0).toBe(0)
+    expect(act.start).toBe('2026-01-05')
+    expect(act.end).toBeNull()
   })
 })

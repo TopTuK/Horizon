@@ -6,11 +6,19 @@ vi.mock('../../../services/api', () => ({
   plansApi: { get: vi.fn(), save: vi.fn(), rename: vi.fn(), list: vi.fn(), create: vi.fn(), remove: vi.fn() },
 }))
 
+vi.mock('vue-chartjs', () => ({
+  Bar: {
+    name: 'Bar',
+    props: ['data', 'options'],
+    template: '<div class="bar-stub" />',
+  },
+}))
+
 import { usePlanner } from '../../../stores/planner'
-import { MONTHS } from '../../../lib/calendar'
 import MemberDistribution from '../MemberDistribution.vue'
 import MemberDistributionModal from '../MemberDistributionModal.vue'
 import PoolDistribution from '../PoolDistribution.vue'
+import { histogramOptions } from '../distributionChart'
 
 let wrapper
 
@@ -33,46 +41,75 @@ function setup() {
   return { pinia, planner, pool, person, build, later }
 }
 
+function mountModal(pinia) {
+  wrapper = mount(MemberDistributionModal, { global: { plugins: [pinia] }, attachTo: document.body })
+  return wrapper
+}
+
+async function selectSpan(activityId, from, to) {
+  await wrapper.get(`[data-activity="${activityId}"][data-day="${from}"]`).trigger('pointerdown')
+  if (to !== from) await wrapper.get(`[data-activity="${activityId}"][data-day="${to}"]`).trigger('pointerdown', { shiftKey: true })
+}
+
 describe('member distribution modal', () => {
-  it('edits one month, adds an activity, and clears a row', async () => {
+  it('opens January, edits a span, adds an activity, and clears it', async () => {
     const { pinia, planner, person, build, later } = setup()
     planner.openDistribution(person.id)
-    wrapper = mount(MemberDistributionModal, { global: { plugins: [pinia] }, attachTo: document.body })
+    mountModal(pinia)
     await flushPromises()
 
     expect(wrapper.get('h2').text()).toBe(person.name)
-    const months = () => wrapper.findAll('input[data-month]')
-    const field = (name, month) => wrapper.get(`[aria-label="${name} in ${MONTHS[month]}, percent of 1 FTE"]`)
-    expect(months()).toHaveLength(12)
-    expect(field('Build', 1).element.value).toBe('100')
-    expect(wrapper.find('select').text()).toContain('Later')
-    expect(wrapper.find('select').text()).not.toContain('Build')
+    expect(wrapper.get('[data-month="0"] [aria-expanded="true"]').exists()).toBe(true)
+    expect(wrapper.get('[data-month="1"] [aria-expanded="false"]').exists()).toBe(true)
+    expect(wrapper.find('[data-month="1"] table').exists()).toBe(false)
+    expect(wrapper.get(`[data-activity="${build.id}"][data-day="2026-01-05"]`).text()).toBe('100')
 
-    await field('Build', 1).setValue('50')
-    await field('Build', 1).trigger('change')
+    const select = wrapper.get('[aria-label="Add an activity in Jan"]')
+    expect(select.text()).toContain('Later')
+    expect(select.text()).not.toContain('Build')
+
+    await selectSpan(build.id, '2026-01-05', '2026-01-09')
+    const quota = wrapper.get('[aria-label="Selected quota, percent of 1 FTE"]')
+    expect(quota.element.value).toBe('100')
+    await quota.setValue('50')
+    await quota.trigger('change')
     await flushPromises()
 
-    expect(field('Build', 1).element.value).toBe('50')
-    expect(wrapper.text()).toContain('50% free')
-    const february = planner.getActivity(build.id).assignments.find((a) => a.memberId === person.id && a.share === 0.5)
-    expect(february.from.startsWith('2026-02')).toBe(true)
+    expect(planner.getActivity(build.id).start).toBe('2026-01-05')
+    expect(planner.getActivity(build.id).end).toBe('2026-12-31')
+    expect(
+      planner
+        .getActivity(build.id)
+        .assignments.filter((a) => a.memberId === person.id)
+        .map(({ share, from, to }) => ({ share, from, to })),
+    ).toEqual([
+      { share: 0.5, from: null, to: '2026-01-09' },
+      { share: 1, from: '2026-01-12', to: null },
+    ])
+    expect(wrapper.get('[data-total="2026-01-05"]').text()).toBe('50')
+    expect(wrapper.get('[data-total="2026-01-05"]').classes()).toContain('text-amber-300')
 
-    await wrapper.get('select').setValue(later.id)
+    await select.setValue(later.id)
     await wrapper.get('form').trigger('submit')
     await flushPromises()
-    expect(months()).toHaveLength(24)
-    expect(field('Later', 1).element.value).toBe('0')
+    expect(wrapper.find(`[data-activity="${later.id}"][data-day="2026-01-12"]`).exists()).toBe(true)
 
-    await field('Later', 1).setValue('40')
-    await field('Later', 1).trigger('change')
+    await selectSpan(later.id, '2026-01-12', '2026-01-12')
+    const laterQuota = wrapper.get('[aria-label="Selected quota, percent of 1 FTE"]')
+    await laterQuota.setValue('40')
+    await laterQuota.trigger('change')
     await flushPromises()
-    expect(wrapper.text()).toContain('10% free')
+    expect(planner.getActivity(later.id).assignments).toEqual([
+      expect.objectContaining({ memberId: person.id, share: 0.4, from: '2026-01-12', to: '2026-01-12' }),
+    ])
+    expect(wrapper.get('[data-total="2026-01-12"]').text()).toBe('140')
+    expect(wrapper.get('[data-total="2026-01-12"]').classes()).toContain('text-red-300')
 
-    await wrapper.get('button[title="Clear Later in Feb"]').trigger('click')
+    await laterQuota.setValue('0')
+    await laterQuota.trigger('change')
     await flushPromises()
-    expect(field('Later', 1).element.value).toBe('0')
     expect(planner.getActivity(later.id).assignments.filter((a) => a.memberId === person.id)).toEqual([])
-    expect(wrapper.text()).toContain('50% free')
+    expect(wrapper.get('[data-total="2026-01-12"]').text()).toBe('100')
 
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await flushPromises()
@@ -80,96 +117,69 @@ describe('member distribution modal', () => {
     expect(planner.distributionModal.open).toBe(false)
   })
 
-  it('keeps a mid-month end when its percent changes and can add another range', async () => {
-    const { pinia, planner, person, build, later } = setup()
-    const asg = planner.getActivity(build.id).assignments[0]
-    planner.updateAssignment(build.id, asg.id, { to: '2026-02-12' })
+  it('leaves vacation days out of the full-day total', async () => {
+    const { pinia, planner, person, build } = setup()
+    planner.updateActivity(build.id, { start: '2026-01-01' })
+    planner.addAbsence(person.id, { kind: 'vacation', from: '2026-01-05', to: '2026-01-09' })
     planner.openDistribution(person.id)
-    wrapper = mount(MemberDistributionModal, { global: { plugins: [pinia] }, attachTo: document.body })
+    mountModal(pinia)
     await flushPromises()
 
-    expect(wrapper.text()).toContain('2–12 Feb')
-    expect(wrapper.text()).toContain('free 13–27 Feb')
-    const piece = wrapper.get('input[data-piece]')
-    expect(piece.element.value).toBe('100')
-    await piece.setValue('50')
-    await piece.trigger('change')
-    await flushPromises()
-
-    const updated = planner.getActivity(build.id).assignments.find((a) => a.memberId === person.id)
-    expect(updated.share).toBeCloseTo(0.5)
-    expect(updated.to).toBe('2026-02-12')
-    expect(wrapper.text()).toContain('2–12 Feb')
-
-    const toInput = wrapper.findAll('input[type="date"]').find((input) => input.element.value === '2026-02-12')
-    await toInput.setValue('2026-02-20')
-    await toInput.trigger('change')
-    await flushPromises()
-    expect(planner.getActivity(build.id).assignments.find((a) => a.memberId === person.id).to).toBe('2026-02-20')
-
-    const form = wrapper.findAll('form')[1]
-    await form.get('select').setValue(later.id)
-    const dates = form.findAll('input[type="date"]')
-    await dates[0].setValue('2026-03-02')
-    await dates[1].setValue('2026-03-13')
-    await form.get('input[type="number"]').setValue('50')
-    await form.trigger('submit')
-    await flushPromises()
-
-    expect(planner.getActivity(later.id).assignments).toEqual([
-      expect.objectContaining({ memberId: person.id, share: 0.5, from: '2026-03-02', to: '2026-03-13' }),
-    ])
+    const january = wrapper.get('[data-month="0"]')
+    expect(january.text()).toContain('Fully distributed')
+    expect(january.text()).toContain('Vacation 5–9 Jan')
+    const away = wrapper.get('[data-total="2026-01-05"]')
+    expect(away.text()).toBe('Vac')
+    expect(away.classes()).not.toContain('text-amber-300')
+    expect(away.classes()).not.toContain('text-emerald-300')
+    const present = wrapper.get('[data-total="2026-01-12"]')
+    expect(present.text()).toBe('100')
+    expect(present.classes()).toContain('text-emerald-300')
+    const cell = wrapper.get(`[data-activity="${build.id}"][data-day="2026-01-05"]`)
+    expect(cell.text()).toBe('100')
+    expect(cell.element.tagName).toBe('SPAN')
   })
 
-  it('creates an activity from the first of the month through three days before the end', async () => {
+  it('shows an estimate end and moves it when the quota changes', async () => {
     const { pinia, planner, person } = setup()
+    const estimate = planner.addActivity(planner.state.swimlanes[0].id, '2026-01-05', 'estimate')
+    planner.updateActivity(estimate.id, { name: 'Study' })
+    const storedEnd = estimate.end
     planner.openDistribution(person.id)
-    wrapper = mount(MemberDistributionModal, { global: { plugins: [pinia] }, attachTo: document.body })
+    mountModal(pinia)
     await flushPromises()
 
-    const form = wrapper.findAll('form').find((item) => item.text().includes('Create activity'))
-    await form.get('[aria-label="New activity name"]').setValue('Fill')
-    const month = form.get('[aria-label="Month"]')
-    await month.setValue('3')
+    const label = () => wrapper.get(`[data-end="${estimate.id}"]`).text()
+    const before = label()
+    expect(before).toMatch(/^ends /)
+
+    await selectSpan(estimate.id, '2026-01-05', '2026-01-09')
+    const quota = wrapper.get('[aria-label="Selected quota, percent of 1 FTE"]')
+    await quota.setValue('50')
+    await quota.trigger('change')
     await flushPromises()
 
-    expect(form.get('[aria-label="New activity from"]').element.value).toBe('2026-04-01')
-    expect(form.get('[aria-label="New activity to"]').element.value).toBe('2026-04-27')
-    await form.trigger('submit')
-    await flushPromises()
-
-    const created = planner.state.activities.find((act) => act.name === 'Fill')
-    expect(created).toMatchObject({ mode: 'fixed', start: '2026-04-01', end: '2026-04-27' })
-    expect(created.assignments).toEqual([expect.objectContaining({ memberId: person.id, share: 1, from: null, to: null })])
+    expect(label()).not.toBe(before)
+    expect(planner.getActivity(estimate.id).mode).toBe('estimate')
+    expect(planner.getActivity(estimate.id).start).toBe('2026-01-05')
+    expect(planner.getActivity(estimate.id).end).toBe(storedEnd)
   })
 
-  it('moves the days after a chosen date onto another activity', async () => {
-    const { pinia, planner, person, build, later } = setup()
-    planner.openDistribution(person.id)
-    wrapper = mount(MemberDistributionModal, { global: { plugins: [pinia] }, attachTo: document.body })
-    await flushPromises()
-
-    const split = wrapper.get('[aria-label="Build split date"]')
-    await split.setValue('2026-02-12')
-    await flushPromises()
-    await wrapper.get('[aria-label="Build move days after"]').setValue(later.id)
-    await flushPromises()
-
-    expect(planner.getActivity(build.id).assignments.find((a) => a.memberId === person.id).to).toBe('2026-02-11')
-    expect(planner.getActivity(later.id).assignments).toEqual([
-      expect.objectContaining({ memberId: person.id, share: 1, from: '2026-02-12', to: null }),
-    ])
-  })
-
-  it('opens from the person card and lists people who have no allocation', async () => {
+  it('opens January from the person card and the clicked histogram month from its bar', async () => {
     const { pinia, planner, pool, person } = setup()
     const card = mount(MemberDistribution, {
       props: { member: person, pool, hidden: new Set() },
-      global: { plugins: [pinia], stubs: { Bar: true } },
+      global: { plugins: [pinia] },
     })
     await card.get('button').trigger('click')
-    expect(planner.distributionModal).toEqual({ open: true, memberId: person.id })
+    expect(planner.distributionModal).toEqual({ open: true, memberId: person.id, month: 0 })
+
+    card.findComponent({ name: 'Bar' }).props('options').onClick(null, [{ index: 4 }])
+    expect(planner.distributionModal).toEqual({ open: true, memberId: person.id, month: 4 })
     card.unmount()
+
+    const poolOptions = histogramOptions({ year: () => planner.year, label: () => '', footer: () => '' })
+    expect(poolOptions.onClick).toBeUndefined()
 
     planner.state.activities = []
     const poolCard = mount(PoolDistribution, {
