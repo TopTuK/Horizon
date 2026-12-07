@@ -1,14 +1,6 @@
-import { formatDate } from './calendar'
-import { fmtHours, fmtNum } from './planning'
 import { withAlpha } from './color'
-import {
-  absenceLabel,
-  distributionActivityRows,
-  modeLabel,
-  monthLabel,
-  poolFigure,
-  shareLabel,
-} from './report'
+import { fmtNum } from './planning'
+import { chartTicks, poolSummary, seriesCaption } from './report'
 
 export function escapeHtml(value) {
   return String(value ?? '')
@@ -19,7 +11,14 @@ export function escapeHtml(value) {
 }
 
 function safeColor(color) {
-  return /^#[0-9a-fA-F]{3,8}$/.test(String(color || '')) ? color : '#71717a'
+  const value = String(color || '')
+  return /^#[0-9a-fA-F]{6}$/.test(value) || /^#[0-9a-fA-F]{3}$/.test(value) ? value : '#71717a'
+}
+
+function opacity(shade) {
+  const value = Number(shade)
+  if (!Number.isFinite(value)) return 1
+  return Math.min(1, Math.max(0, value))
 }
 
 const esc = escapeHtml
@@ -43,148 +42,134 @@ function note(text, span) {
 }
 
 function named(name, color) {
-  const dot = color ? `<span class="dot" style="background:${safeColor(color)}"></span>` : ''
-  return `${dot}${esc(name)}`
+  return `<span class="dot" style="background:${safeColor(color)}"></span>${esc(name)}`
 }
 
-function barHtml(segments) {
-  if (!segments.length) return ''
-  const total = segments.reduce((sum, segment) => sum + segment.share, 0)
-  const cap = Math.max(total, 1)
-  const pieces = segments
-    .map((segment) => {
-      const width = (segment.share / cap) * 100
-      const color = withAlpha(safeColor(segment.color), segment.shade ?? 0.85)
-      return `<i style="width:${width.toFixed(2)}%;background:${color}" title="${esc(segment.name)}"></i>`
+function legend(items) {
+  if (!items.length) return ''
+  const chips = items
+    .map((item) => {
+      const color = withAlpha(safeColor(item.color), opacity(item.shade ?? 1))
+      return `<li><i style="background:${color}"></i>${esc(seriesCaption(item))}</li>`
     })
     .join('')
-  const mark = total > 1 + 1e-6 ? `<b style="left:${((1 / cap) * 100).toFixed(2)}%"></b>` : ''
-  return `<span class="bar">${pieces}${mark}</span>`
+  return `<ul class="legend">${chips}</ul>`
 }
 
-function monthCell(month, scale) {
-  const segments = month.activities.map((activity) => ({ ...activity, share: activity.load * scale }))
-  const text = monthLabel(month.load, month.hours, scale)
-  const over = month.load * scale > 1 + 1e-6
-  return tdHtml(`${barHtml(segments)}<div class="num${over ? ' over' : ''}">${esc(text)}</div>`, 'm')
-}
+/** Stacked percent chart. `months[i].segments` is bottom to top, and each `pct` is already on the 0–100 scale. */
+function stackedChart(label, months, axisMax) {
+  const width = 960
+  const height = 240
+  const left = 44
+  const right = 8
+  const top = 14
+  const bottom = 26
+  const plotW = width - left - right
+  const plotH = height - top - bottom
+  const slot = plotW / 12
+  const barW = slot * 0.62
+  const yOf = (pct) => top + plotH - (pct / axisMax) * plotH
+  const parts = []
 
-function peopleSection(report) {
-  const headers = ['Pool', 'Person', 'Hours/day', 'Capacity (h)', 'Booked (h)', 'Utilization', 'Absences']
-  const rows = []
-  for (const pool of report.pools) {
-    rows.push([
-      tdHtml(named(pool.name, pool.color)),
-      td(pool.members.length ? 'All' : 'No people'),
-      td(fmtNum(pool.hoursPerDay, 1)),
-      td(fmtHours(pool.capacityHours)),
-      td(fmtHours(pool.bookedHours)),
-      td(shareLabel(pool.utilization)),
-      td('-'),
-    ])
-    for (const member of pool.members) {
-      const absences = member.absences.map(absenceLabel).join('; ')
-      rows.push([
-        tdHtml(named(pool.name, pool.color)),
-        td(member.name),
-        td(fmtNum(member.hoursPerDay, 1)),
-        td(fmtHours(member.capacityHours)),
-        td(fmtHours(member.bookedHours)),
-        td(shareLabel(member.utilization)),
-        td(absences || '-'),
-      ])
-    }
+  for (const tick of chartTicks(axisMax)) {
+    const y = yOf(tick).toFixed(2)
+    const emphasis = tick === 100
+    parts.push(
+      `<line x1="${left}" y1="${y}" x2="${width - right}" y2="${y}" stroke="${emphasis ? '#dc2626' : '#e4e4e7'}" stroke-width="${emphasis ? 1.25 : 1}"/>`,
+    )
+    parts.push(
+      `<text x="${left - 6}" y="${y}" text-anchor="end" dominant-baseline="middle" fill="${emphasis ? '#b91c1c' : '#71717a'}" font-size="11">${esc(fmtNum(tick, 0))}%</text>`,
+    )
   }
-  const body = rows.length ? rows : [note('No pools.', headers.length)]
-  return `<h2>Pools and people</h2>${table(headers, body)}`
+
+  months.forEach((month, index) => {
+    const x = left + index * slot + (slot - barW) / 2
+    let cursor = yOf(0)
+    for (const segment of month.segments) {
+      const h = (segment.pct / axisMax) * plotH
+      if (!(h > 0)) continue
+      cursor -= h
+      const color = safeColor(segment.color)
+      parts.push(
+        `<rect x="${x.toFixed(2)}" y="${cursor.toFixed(2)}" width="${barW.toFixed(2)}" height="${h.toFixed(2)}" fill="${color}" fill-opacity="${opacity(segment.shade ?? 1).toFixed(3)}"/>`,
+      )
+    }
+    const labelX = (left + index * slot + slot / 2).toFixed(2)
+    parts.push(
+      `<text x="${labelX}" y="${height - 8}" text-anchor="middle" fill="#3f3f46" font-size="11">${esc(month.label || '')}</text>`,
+    )
+  })
+
+  return `<figure class="chart"><svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(label)}">${parts.join('')}</svg></figure>`
 }
 
-function activitiesSection(report) {
-  const headers = ['Project', 'Activity', 'Mode', 'Start', 'End', 'Estimate', 'Planned', 'Missing', `Hours in ${report.year}`]
-  const rows = []
-  for (const project of report.projects) {
-    for (const activity of project.activities) {
-      rows.push([
+function chartMonths(report, months) {
+  return months.map((month, index) => ({ ...month, label: report.months[index] }))
+}
+
+function ganttSection(report) {
+  const monthHead = `<div class="months">${report.months.map((month) => `<span>${esc(month)}</span>`).join('')}</div>`
+  const rows = report.gantt.rows.map((row) => {
+    if (row.kind === 'project') {
+      return `<tr class="lane"><td colspan="4">${named(row.name, row.color)}</td></tr>`
+    }
+    const bar = row.bar
+      ? `<div class="bar" style="left:${(row.bar.left * 100).toFixed(4)}%;width:${(row.bar.width * 100).toFixed(4)}%;background:${safeColor(row.color)}">${row.bar.clippedLeft ? '<i class="clip clip-l"></i>' : ''}${row.bar.clippedRight ? '<i class="clip clip-r"></i>' : ''}</div>`
+      : ''
+    return `<tr>${td(row.name)}${td(row.startLabel, 'date')}${td(row.endLabel, 'date')}<td class="when"><div class="track">${bar}</div></td></tr>`
+  })
+  const body = rows.length ? rows.join('') : `<tr>${note('No activities.', 4).join('')}</tr>`
+  return `<h2>Gantt</h2>
+<p class="meta">Every activity, with its start and end. The bar covers ${esc(report.year)}. A dark edge means the activity continues outside that year.</p>
+<table class="gantt">
+<thead><tr><th>Activity</th><th class="date">Start</th><th class="date">End</th><th class="when">${monthHead}</th></tr></thead>
+<tbody>${body}</tbody>
+</table>`
+}
+
+function histogramSection(report) {
+  const blocks = report.poolHistograms.map((pool) => {
+    const summary = poolSummary(pool)
+    let body = `<p class="meta">No allocations in ${esc(report.year)}.</p>`
+    if (pool.booked) {
+      const headers = ['Activity', ...report.months.map((month) => ({ label: month, className: 'm' }))]
+      const rows = pool.activities.map((activity) => [td(seriesCaption(activity)), ...activity.months.map((month) => td(month, 'm'))])
+      rows.push([td('Total'), ...pool.months.map((month) => td(month.totalLabel, 'm'))])
+      body = `${stackedChart(`${pool.name} load by month`, chartMonths(report, pool.months), pool.axisMax)}
+${legend(pool.activities)}
+<div class="scroll">${table(headers, rows, 'months')}</div>`
+    }
+    return `<h3>${named(pool.name, pool.color)}</h3>
+<p class="meta">${esc(summary)}. 100% means everyone in the pool is fully booked.</p>
+${body}`
+  })
+  const inner = blocks.length ? blocks.join('') : '<p class="meta">No pools.</p>'
+  return `<h2>Pool load</h2>
+<p class="meta">How each pool is booked in ${esc(report.year)}, month by month. A bar stacks the activities on that pool. The red line is a full workload.</p>
+${inner}`
+}
+
+function utilizationSection(report) {
+  const blocks = report.projectUtilization.map((pool) => {
+    let body = `<p class="meta">No project booked this pool in ${esc(report.year)}.</p>`
+    if (pool.projects.length) {
+      const headers = ['Project', ...report.months.map((month) => ({ label: month, className: 'm' })), 'Year']
+      const rows = pool.projects.map((project) => [
         tdHtml(named(project.name, project.color)),
-        td(activity.name),
-        td(modeLabel(activity)),
-        td(formatDate(activity.start)),
-        td(formatDate(activity.end)),
-        td(poolFigure(activity.pools, (pool) => pool.estimate)),
-        td(poolFigure(activity.pools, (pool) => pool.planned)),
-        td(poolFigure(activity.pools, (pool) => pool.missing)),
-        td(fmtHours(activity.yearHours)),
+        ...project.months.map((month) => td(month.label, 'm')),
+        td(project.yearLabel, 'm'),
       ])
+      body = `${stackedChart(`${pool.poolName} utilization by project`, chartMonths(report, pool.months), pool.axisMax)}
+${legend(pool.projects)}
+<div class="scroll">${table(headers, rows, 'months')}</div>`
     }
-  }
-  const body = rows.length ? rows : [note('No activities.', headers.length)]
-  return `<h2>Activities</h2>
-<p class="meta">Every activity on the plan. Estimate, planned, and missing hours cover the whole activity. The last column is time booked in ${esc(report.year)}.</p>
-${table(headers, body)}`
-}
-
-function allocationsSection(report) {
-  const headers = ['Project', 'Activity', 'Person', 'Pool', 'Share', 'From', 'To', `Hours in ${report.year}`]
-  const rows = report.allocations.map((row) => [
-    td(row.project),
-    td(row.activity),
-    td(row.person),
-    td(row.pool),
-    td(shareLabel(row.share)),
-    td(row.fromLabel),
-    td(row.toLabel),
-    td(fmtHours(row.yearHours)),
-  ])
-  const body = rows.length ? rows : [note('No allocations.', headers.length)]
-  const overloadHeaders = ['Person', 'From', 'To', 'Days', 'Peak', 'Activities']
-  const overloadRows = report.overloads.map((period) => [
-    td(period.memberName),
-    td(formatDate(period.from)),
-    td(formatDate(period.to)),
-    td(String(period.days)),
-    td(shareLabel(period.peakShare)),
-    td(period.activityNames.join(', ')),
-  ])
-  const overloadBody = overloadRows.length ? overloadRows : [note('No one is over 1 FTE in this year.', overloadHeaders.length)]
-  return `<h2>Allocations</h2>
-<p class="meta">Share is the part of a person's efficient day. A range that follows the activity, or runs until an estimate is covered, is marked as such.</p>
-${table(headers, body)}
-<h3>Over-allocated</h3>
-${table(overloadHeaders, overloadBody)}`
-}
-
-function distributionSection(report) {
-  const monthHeaders = report.distribution.months.map((month) => ({ label: month, className: 'm' }))
-  const headers = ['Pool', 'Person', ...monthHeaders]
-  const rows = []
-  for (const pool of report.distribution.pools) {
-    const scale = pool.memberCount > 0 ? 1 / pool.memberCount : 1
-    rows.push([tdHtml(named(pool.name, pool.color)), td('All'), ...pool.months.map((month) => monthCell(month, scale))])
-    for (const member of report.distribution.members.filter((item) => item.poolId === pool.id)) {
-      rows.push([td(pool.name), td(member.name), ...member.months.map((month) => monthCell(month, 1))])
-    }
-  }
-  const body = rows.length ? rows : [note('No pools.', headers.length)]
-
-  const activityHeaders = ['Who', 'Activity', ...monthHeaders]
-  const activityRows = []
-  for (const pool of report.distribution.pools) {
-    const scale = pool.memberCount > 0 ? 1 / pool.memberCount : 1
-    for (const row of distributionActivityRows(`${pool.name} (all)`, pool.months, scale)) {
-      activityRows.push([td(row.who), td(row.activity), ...row.months.map((month) => td(month, 'm'))])
-    }
-    for (const member of report.distribution.members.filter((item) => item.poolId === pool.id)) {
-      for (const row of distributionActivityRows(member.name, member.months, 1)) {
-        activityRows.push([td(row.who), td(row.activity), ...row.months.map((month) => td(month, 'm'))])
-      }
-    }
-  }
-  const activityBody = activityRows.length ? activityRows : [note(`No allocations in ${report.year}.`, activityHeaders.length)]
-  return `<h2>Distribution</h2>
-<p class="meta">How each pool and each person is booked in ${esc(report.year)}, as a share of a full workload. For a pool, 100% means everyone is fully booked. A red line on a bar marks 100% when the month runs over.</p>
-<div class="scroll">${table(headers, body, 'months')}</div>
-<h3>By activity</h3>
-<div class="scroll">${table(activityHeaders, activityBody, 'months')}</div>`
+    return `<h3>${named(pool.poolName, pool.poolColor)}</h3>
+${body}`
+  })
+  const inner = blocks.length ? blocks.join('') : '<p class="meta">No pools.</p>'
+  return `<h2>Monthly utilization by project</h2>
+<p class="meta">Each project's share of a pool's capacity in ${esc(report.year)}. A month cell is that share, the hours, and the people booked. The year column compares the project's hours with the pool's capacity for the whole year.</p>
+${inner}`
 }
 
 const CSS = `
@@ -195,22 +180,34 @@ h1 { margin: 0 0 8px; font-size: 24px; }
 h2 { margin: 28px 0 8px; padding-bottom: 4px; border-bottom: 1px solid #e4e4e7; font-size: 18px; }
 h3 { margin: 18px 0 8px; font-size: 15px; }
 .meta { margin: 0 0 12px; color: #52525b; font-size: 13px; }
+.print { float: right; margin: 0 0 12px 12px; padding: 6px 12px; border: 1px solid #d4d4d8; border-radius: 6px; background: #fff; color: #18181b; font: inherit; cursor: pointer; }
 table { width: 100%; margin: 0 0 8px; border-collapse: collapse; font-size: 12px; }
 th, td { padding: 4px 6px; border: 1px solid #e4e4e7; text-align: left; vertical-align: top; }
 th { background: #f4f4f5; font-weight: 600; }
-.months { font-size: 10px; }
-.months th.m, .months td.m { min-width: 64px; }
+.months th.m, .months td.m { min-width: 64px; font-size: 10px; }
 .dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 99px; }
-.bar { position: relative; display: flex; height: 8px; overflow: hidden; border-radius: 99px; background: #f4f4f5; }
-.bar i { display: block; height: 100%; }
-.bar b { position: absolute; top: 0; bottom: 0; width: 1px; background: #dc2626; }
-.num { margin-top: 2px; color: #3f3f46; font-size: 10px; white-space: nowrap; }
-.over { color: #b91c1c; font-weight: 600; }
+.gantt { table-layout: fixed; }
+.gantt .date { width: 11%; white-space: nowrap; }
+.gantt td:first-child { overflow-wrap: anywhere; }
+.gantt .months { display: grid; grid-template-columns: repeat(12, 1fr); }
+.gantt .months span { text-align: center; font-size: 10px; font-weight: 600; color: #3f3f46; }
+.lane td { background: #f4f4f5; font-weight: 600; }
+.track { position: relative; height: 16px; border-radius: 2px; background: repeating-linear-gradient(to right, #e4e4e7 0, #e4e4e7 1px, transparent 1px, transparent calc(100% / 12)); }
+.bar { position: absolute; top: 3px; height: 10px; min-width: 2px; border-radius: 2px; }
+.clip { position: absolute; top: 0; bottom: 0; width: 3px; background: #18181b; }
+.clip-l { left: 0; }
+.clip-r { right: 0; }
+.chart { margin: 0 0 8px; break-inside: avoid; page-break-inside: avoid; }
+.chart svg { display: block; width: 100%; height: auto; font-family: "Segoe UI", system-ui, sans-serif; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 0 0 8px; padding: 0; list-style: none; font-size: 11px; }
+.legend i { display: inline-block; width: 8px; height: 8px; margin-right: 4px; border-radius: 2px; }
 .scroll { overflow-x: auto; }
 @media print {
   body { margin: 0; }
+  .print { display: none; }
   h2, h3 { break-after: avoid; }
-  tr { break-inside: avoid; }
+  tr, .chart { break-inside: avoid; }
+  thead { display: table-header-group; }
 }
 `
 
@@ -224,16 +221,16 @@ export function renderReportHtml(report) {
 <style>${CSS}</style>
 </head>
 <body>
+<button class="print" type="button" onclick="window.print()">Print</button>
 <h1>${esc(report.planName)}</h1>
 <p class="meta">Horizon plan report | ${esc(report.year)}<br>
 Generated ${esc(report.generatedAtLabel)}<br>
-${report.calendarDays} working days in the calendar.<br>
-${report.projectCount} projects | ${report.activityCount} activities | ${report.peopleCount} people<br>
-Activities are the whole plan. Hours booked in ${esc(report.year)}, utilization, and distribution are for ${esc(report.year)} only.</p>
-${peopleSection(report)}
-${activitiesSection(report)}
-${allocationsSection(report)}
-${distributionSection(report)}
+${esc(report.calendarDays)} working days in the calendar.<br>
+${esc(report.projectCount)} projects | ${esc(report.activityCount)} activities | ${esc(report.peopleCount)} people<br>
+The Gantt lists every activity. Pool load and project utilization are for ${esc(report.year)} only.</p>
+${ganttSection(report)}
+${histogramSection(report)}
+${utilizationSection(report)}
 </body>
 </html>
 `

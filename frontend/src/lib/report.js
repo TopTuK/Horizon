@@ -1,7 +1,8 @@
-import { MONTHS, formatDate } from './calendar'
-import { assignmentSpan, fmtHours, fmtNum, memberYearDays, poolDayHours, poolYearHours } from './planning'
+import { MONTHS, MONTH_W, dateEndToX, dateToX, formatDate } from './calendar'
+import { fmtHours, fmtNum, poolDayHours, poolYearHours } from './planning'
 
 const EPS = 1e-9
+const YEAR_SPAN = 12 * MONTH_W
 
 /** `horizon-roadmap-2026.html` — letters and digits from the plan name, the rest become hyphens. */
 export function reportFilename(planName, year, ext) {
@@ -29,265 +30,236 @@ export function monthLabel(load, hours, scale = 1) {
   return `${shareLabel(load * scale)} | ${fmtHours(hours)} h`
 }
 
-export function modeLabel(activity) {
-  if (activity.mode === 'fixed') return 'Fixed'
-  return activity.complete ? 'Estimate' : 'Estimate, not covered'
+/** "42% · 120 h · 1.5 people", or "-" when the month is empty. */
+export function utilizationLabel(cell) {
+  const hours = cell?.hours || 0
+  const pct = cell?.pct || 0
+  if (!(hours > 0.05) && !(Math.abs(pct) > EPS)) return '-'
+  const people = cell?.people || 0
+  const noun = Number(people.toFixed(1)) === 1 ? 'person' : 'people'
+  return `${fmtNum(pct, 0)}% · ${fmtHours(hours)} h · ${fmtNum(people, 1)} ${noun}`
 }
 
-/** Non-zero per-pool figures, e.g. "480 h Developer Pool | 120 h Testing Pool". A null pick means the figure does not apply. */
-export function poolFigure(pools, pick) {
-  const parts = []
-  for (const pool of pools) {
-    const value = pick(pool)
-    if (value == null || !(value > 0.5)) continue
-    parts.push(`${fmtHours(value)} h ${pool.name}`)
-  }
-  return parts.join(' | ') || '-'
+/** Year column: share of the pool's yearly capacity and the hours booked. */
+export function yearUtilizationLabel(pct, hours) {
+  if (!(hours > 0.05) && !(Math.abs(pct) > EPS)) return '-'
+  return `${fmtNum(pct, 0)}% · ${fmtHours(hours)} h`
 }
 
-export function absenceLabel(absence) {
-  const kind = absence.kind === 'vacation' ? 'Vacation' : absence.kind === 'absence' ? 'Absence' : absence.kind || 'Away'
-  return `${kind} ${formatDate(absence.from)} - ${formatDate(absence.to)}`
+/** "Name · Project" for a histogram activity. A project chip is just its name. */
+export function seriesCaption(item) {
+  if (!item) return ''
+  return item.laneName ? `${item.name} · ${item.laneName}` : item.name || ''
+}
+
+/** One line under a pool chart: people, hours per day, utilization, and booked hours against capacity. */
+export function poolSummary(pool) {
+  const people = `${pool.memberCount} ${pool.memberCount === 1 ? 'person' : 'people'}`
+  return `${people} · ${fmtNum(pool.hoursPerDay, 1)} h/day · ${shareLabel(pool.utilization)} utilized · ${fmtHours(pool.bookedHours)} / ${fmtHours(pool.capacityHours)} h`
+}
+
+/** Y-axis ticks for a stacked percent chart. 100 is always present; the top tick grows past it when a month does. */
+export function chartTicks(axisMax) {
+  const ticks = [0, 50, 100]
+  if (axisMax > 100 + EPS) ticks.push(axisMax)
+  return ticks.filter((value) => value <= axisMax + EPS)
 }
 
 /**
- * One row per activity that books this pool or person, with a label for each month.
- * Months with no hours are "-".
+ * Bar placement for one activity on the selected year, as fractions of the twelve months.
+ * `null` when the activity misses the year. `dateToX` clamps the ends, so a bar that starts
+ * early or finishes late sits against the year edge and is marked clipped.
  */
-export function distributionActivityRows(who, months, scale) {
-  const rows = []
-  const byId = new Map()
-  months.forEach((month, index) => {
-    for (const act of month.activities) {
-      let row = byId.get(act.id)
-      if (!row) {
-        row = { who, activity: act.name, months: Array(12).fill('-') }
-        byId.set(act.id, row)
-        rows.push(row)
-      }
-      row.months[index] = monthLabel(act.load, act.hours, scale)
-    }
-  })
-  return rows
-}
-
-const ratio = (booked, capacity) => (capacity > 0 ? booked / capacity : 0)
-
-function hoursInYear(result, year, poolId = null) {
-  const prefix = `${year}-`
-  let hours = 0
-  for (const [key, month] of Object.entries(result?.months || {})) {
-    if (!key.startsWith(prefix)) continue
-    if (poolId) hours += month.pools?.[poolId]?.hours || 0
-    else for (const pool of Object.values(month.pools || {})) hours += pool?.hours || 0
-  }
-  return hours
-}
-
-const covers = (span, iso) => span.from <= iso && (!span.to || iso <= span.to)
-
-/**
- * Hours an assignment books inside the year. A day's hours are split by share when
- * several ranges of the same person overlap, which matches the way the planner records them.
- */
-function assignmentYearHours(act, assignment, result, year) {
-  const days = result?.daily?.[assignment.memberId]
-  if (!days || !(assignment.share > 0)) return 0
-  const prefix = `${year}-`
-  const mine = assignmentSpan(act, assignment)
-  let hours = 0
-  for (const [iso, booked] of Object.entries(days)) {
-    if (!iso.startsWith(prefix) || !(booked > 0) || !covers(mine, iso)) continue
-    let share = 0
-    let own = 0
-    for (const other of act.assignments || []) {
-      if (other.memberId !== assignment.memberId || !(other.share > 0)) continue
-      if (!covers(assignmentSpan(act, other), iso)) continue
-      share += other.share
-      if (other === assignment) own = other.share
-    }
-    if (share > 0 && own > 0) hours += (booked * own) / share
-  }
-  return hours
-}
-
-function buildActivity(act, result, ctx, year) {
-  const pools = (ctx.pools || []).map((pool) => ({
-    id: pool.id,
-    name: pool.name,
-    estimate: act.mode === 'estimate' ? (result.required?.[pool.id] ?? Math.max(0, act.estimate?.[pool.id] || 0)) : null,
-    planned: result.planned?.[pool.id] || 0,
-    missing: result.missing?.[pool.id] || 0,
-    yearHours: hoursInYear(result, year, pool.id),
-  }))
+export function ganttBar(start, end, year) {
+  if (!start || !end || end < start) return null
+  const yearStart = `${year}-01-01`
+  const yearEnd = `${year}-12-31`
+  if (end < yearStart || start > yearEnd) return null
+  const left = dateToX(start, year) / YEAR_SPAN
+  const right = dateEndToX(end, year) / YEAR_SPAN
   return {
-    id: act.id,
-    name: act.name || 'Activity',
-    mode: act.mode,
-    complete: act.mode === 'fixed' ? true : !!result.complete,
-    start: result.start || act.start || '',
-    end: result.end || act.end || act.start || '',
-    yearHours: hoursInYear(result, year),
-    pools,
+    left,
+    width: Math.max(0, right - left),
+    clippedLeft: start < yearStart,
+    clippedRight: end > yearEnd,
   }
 }
 
-function buildAllocations(act, result, projectName, ctx, year) {
-  return (act.assignments || []).map((assignment) => {
-    const member = ctx.members?.[assignment.memberId]
-    const pool = member && (ctx.pools || []).find((item) => item.id === member.poolId)
-    return {
-      activityId: act.id,
-      activity: act.name || 'Activity',
-      project: projectName,
-      personId: assignment.memberId,
-      person: member?.name || 'Unknown',
-      poolId: pool?.id || '',
-      pool: pool?.name || '-',
-      share: assignment.share || 0,
-      fromLabel: assignment.from ? formatDate(assignment.from) : 'follows the activity',
-      toLabel: assignment.to ? formatDate(assignment.to) : act.mode === 'estimate' ? 'until done' : 'activity end',
-      yearHours: member ? assignmentYearHours(act, assignment, result, year) : 0,
-    }
-  })
+function axisMaxOf(months) {
+  let peak = 0
+  for (const month of months) {
+    let sum = 0
+    for (const segment of month.segments) sum += segment.pct
+    if (sum > peak) peak = sum
+  }
+  if (peak <= 100) return 100
+  return Math.ceil(peak / 10) * 10
 }
 
-function monthBreakdown(series, acts) {
-  return Array.from({ length: 12 }, (_, month) => {
-    const activities = []
-    if (series) {
+function buildGantt(state, results, year) {
+  const groups = []
+  const byLane = new Map()
+  for (const lane of state.swimlanes || []) {
+    const group = {
+      project: { kind: 'project', id: lane.id, name: lane.name || 'Project', color: lane.color || '#71717a' },
+      activities: [],
+    }
+    byLane.set(lane.id, group)
+    groups.push(group)
+  }
+  let orphans = null
+  for (const act of state.activities || []) {
+    let group = byLane.get(act.laneId)
+    if (!group) {
+      if (!orphans) {
+        orphans = { project: { kind: 'project', id: '', name: 'No project', color: '#71717a' }, activities: [] }
+        groups.push(orphans)
+      }
+      group = orphans
+    }
+    const result = results?.[act.id] || {}
+    const start = result.start || act.start || ''
+    const end = result.end || act.end || act.start || ''
+    group.activities.push({
+      kind: 'activity',
+      id: act.id,
+      projectId: group.project.id,
+      name: act.name || 'Activity',
+      color: group.project.color,
+      start,
+      end,
+      startLabel: formatDate(start),
+      endLabel: formatDate(end),
+      bar: ganttBar(start, end, year),
+    })
+  }
+  return { rows: groups.flatMap((group) => [group.project, ...group.activities]) }
+}
+
+function buildPoolHistograms(state, ctx, allocByActivity, year) {
+  const alloc = allocByActivity || { acts: [], pools: {} }
+  return (state.pools || []).map((pool) => {
+    const members = pool.members || []
+    const scale = members.length > 0 ? 1 / members.length : 1
+    const series = alloc.pools?.[pool.id]
+    const acts = (alloc.acts || []).filter((act) => series?.acts?.[act.id])
+    const months = Array.from({ length: 12 }, (_, month) => {
+      const segments = []
       for (const act of acts) {
-        const cell = series.acts?.[act.id]
-        if (!cell) continue
+        const cell = series.acts[act.id]
         const hours = cell.hours[month] || 0
         const load = cell.load[month] || 0
         if (hours <= EPS && load <= EPS) continue
-        activities.push({
+        segments.push({
           id: act.id,
           name: act.name,
           laneName: act.laneName,
           color: act.laneColor,
           shade: act.shade,
-          load,
-          hours,
+          pct: Math.round(load * scale * 100 * 100) / 100,
         })
       }
-    }
+      return {
+        segments,
+        totalLabel: monthLabel(series?.load?.[month] || 0, series?.hours?.[month] || 0, scale),
+      }
+    })
+    const bookedHours = (series?.hours || []).reduce((sum, hours) => sum + hours, 0)
+    const capacityHours = poolYearHours(ctx, { ...pool, members }, year)
     return {
-      load: series?.load?.[month] || 0,
-      hours: series?.hours?.[month] || 0,
-      activities,
+      id: pool.id,
+      name: pool.name || 'Pool',
+      color: pool.color || '#71717a',
+      memberCount: members.length,
+      hoursPerDay: poolDayHours({ members }),
+      capacityHours,
+      bookedHours,
+      utilization: capacityHours > 0 ? bookedHours / capacityHours : 0,
+      booked: months.some((month) => month.segments.length > 0),
+      axisMax: axisMaxOf(months),
+      months,
+      activities: acts.map((act) => ({
+        id: act.id,
+        name: act.name,
+        laneName: act.laneName,
+        color: act.laneColor,
+        shade: act.shade,
+        months: Array.from({ length: 12 }, (_, month) => {
+          const cell = series.acts[act.id]
+          return monthLabel(cell.load[month] || 0, cell.hours[month] || 0, scale)
+        }),
+      })),
     }
   })
 }
 
-function absencesInYear(member, year) {
-  const start = `${year}-01-01`
-  const end = `${year}-12-31`
-  return (member.absences || [])
-    .filter((absence) => absence?.from && absence?.to && absence.to >= start && absence.from <= end)
-    .map((absence) => ({ kind: absence.kind, from: absence.from, to: absence.to }))
+function buildProjectUtilization(state, ctx, results, load, year) {
+  const activities = state.activities || []
+  const lanes = state.swimlanes || []
+  return (state.pools || []).map((pool) => {
+    const members = pool.members || []
+    const capacityHours = poolYearHours(ctx, { ...pool, members }, year)
+    const projects = []
+    for (const lane of lanes) {
+      const months = Array.from({ length: 12 }, (_, month) => {
+        const row = Array.isArray(load) ? load[month] : null
+        let hours = 0
+        let people = 0
+        for (const act of activities) {
+          if (act.laneId !== lane.id) continue
+          const entry = results?.[act.id]?.months?.[row?.key]?.pools?.[pool.id]
+          if (!entry) continue
+          hours += entry.hours || 0
+          people += entry.people || 0
+        }
+        const capacity = row?.pools?.[pool.id]?.capacity || 0
+        const cell = { hours, people, pct: capacity ? (hours / capacity) * 100 : 0 }
+        return { ...cell, label: utilizationLabel(cell) }
+      })
+      const yearHours = months.reduce((sum, month) => sum + month.hours, 0)
+      if (!(yearHours > 0.05)) continue
+      const yearPct = capacityHours > 0 ? (yearHours / capacityHours) * 100 : 0
+      projects.push({
+        id: lane.id,
+        name: lane.name || 'Project',
+        color: lane.color || '#71717a',
+        months,
+        yearHours,
+        yearPct,
+        yearLabel: yearUtilizationLabel(yearPct, yearHours),
+      })
+    }
+    const chartMonths = Array.from({ length: 12 }, (_, month) => ({
+      segments: projects
+        .map((project) => ({
+          id: project.id,
+          name: project.name,
+          color: project.color,
+          shade: 1,
+          pct: Math.round(project.months[month].pct * 100) / 100,
+        }))
+        .filter((segment) => segment.pct > 0),
+    }))
+    return {
+      poolId: pool.id,
+      poolName: pool.name || 'Pool',
+      poolColor: pool.color || '#71717a',
+      axisMax: axisMaxOf(chartMonths),
+      months: chartMonths,
+      projects,
+    }
+  })
 }
 
 /**
- * Plain data for one plan and one year. Hours, utilization, and distribution are that year's;
- * every activity is listed, including work that books nothing in the year.
+ * Plain data for one plan and one year. The Gantt lists every activity.
+ * Histograms and utilization count only the hours booked in the year.
+ * Histogram segments are bottom-to-top. A segment's percent is that activity's share of the pool.
  */
-export function buildPlanReport({ planName, year, generatedAt, state, ctx, results, load, allocByActivity, overloads }) {
+export function buildPlanReport({ planName, year, generatedAt, state, ctx, results, load, allocByActivity }) {
   const when = generatedAt instanceof Date && !Number.isNaN(generatedAt.getTime()) ? generatedAt : new Date()
   const pools = state.pools || []
   const activities = state.activities || []
-  const yearStart = `${year}-01-01`
-  const yearEnd = `${year}-12-31`
-
-  const projects = []
-  const byLane = new Map()
-  for (const lane of state.swimlanes || []) {
-    const group = { id: lane.id, name: lane.name, color: lane.color, activities: [] }
-    byLane.set(lane.id, group)
-    projects.push(group)
-  }
-  let orphans = null
-  const allocations = []
-  for (const act of activities) {
-    const result = results?.[act.id] || {}
-    const activity = buildActivity(act, result, ctx, year)
-    let group = byLane.get(act.laneId)
-    if (!group) {
-      if (!orphans) {
-        orphans = { id: '', name: 'No project', color: '#71717a', activities: [] }
-        projects.push(orphans)
-      }
-      group = orphans
-    }
-    group.activities.push(activity)
-    allocations.push(...buildAllocations(act, result, group.name, ctx, year))
-  }
-
-  const names = new Map(activities.map((act) => [act.id, act.name || 'Activity']))
-  const overloadRows = (overloads || [])
-    .filter((period) => period.to >= yearStart && period.from <= yearEnd)
-    .map((period) => ({
-      memberId: period.memberId,
-      memberName: ctx.members?.[period.memberId]?.name || 'Unknown',
-      from: period.from,
-      to: period.to,
-      days: period.days,
-      peakShare: period.peakShare,
-      activityIds: period.activityIds,
-      activityNames: (period.activityIds || []).map((id) => names.get(id) || 'Activity'),
-    }))
-
-  const poolReports = pools.map((pool) => {
-    const capacityHours = poolYearHours(ctx, pool, year)
-    const bookedHours = (load || []).reduce((sum, row) => sum + (row.pools?.[pool.id]?.hours || 0), 0)
-    const members = (pool.members || []).map((member) => {
-      const capacity = memberYearDays(ctx, member, year) * (member.hoursPerDay || 0)
-      const booked = (allocByActivity?.members?.[member.id]?.hours || []).reduce((sum, hours) => sum + hours, 0)
-      return {
-        id: member.id,
-        name: member.name,
-        hoursPerDay: member.hoursPerDay || 0,
-        capacityHours: capacity,
-        bookedHours: booked,
-        utilization: ratio(booked, capacity),
-        absences: absencesInYear(member, year),
-      }
-    })
-    return {
-      id: pool.id,
-      name: pool.name,
-      color: pool.color,
-      hoursPerDay: poolDayHours(pool),
-      memberCount: members.length,
-      capacityHours,
-      bookedHours,
-      utilization: ratio(bookedHours, capacityHours),
-      members,
-    }
-  })
-
-  const acts = allocByActivity?.acts || []
-  const distributionPools = pools.map((pool) => ({
-    id: pool.id,
-    name: pool.name,
-    color: pool.color,
-    memberCount: pool.members?.length || 0,
-    months: monthBreakdown(allocByActivity?.pools?.[pool.id], acts),
-  }))
-  const distributionMembers = []
-  for (const pool of pools) {
-    for (const member of pool.members || []) {
-      distributionMembers.push({
-        id: member.id,
-        name: member.name,
-        poolId: pool.id,
-        poolName: pool.name,
-        months: monthBreakdown(allocByActivity?.members?.[member.id], acts),
-      })
-    }
-  }
-
   return {
     planName: planName || 'Plan',
     year,
@@ -296,15 +268,9 @@ export function buildPlanReport({ planName, year, generatedAt, state, ctx, resul
     projectCount: (state.swimlanes || []).length,
     activityCount: activities.length,
     peopleCount: pools.reduce((sum, pool) => sum + (pool.members?.length || 0), 0),
-    pools: poolReports,
-    projects: projects.filter((project) => project.activities.length),
-    allocations,
-    overloads: overloadRows,
-    distribution: {
-      months: MONTHS,
-      pools: distributionPools,
-      members: distributionMembers,
-      booked: distributionPools.some((pool) => pool.months.some((month) => month.hours > 0.05)),
-    },
+    months: MONTHS,
+    gantt: buildGantt(state, results, year),
+    poolHistograms: buildPoolHistograms(state, ctx, allocByActivity, year),
+    projectUtilization: buildProjectUtilization(state, ctx, results, load, year),
   }
 }
