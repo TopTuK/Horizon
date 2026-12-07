@@ -1,10 +1,15 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { Bar } from 'vue-chartjs'
+import { BarElement, CategoryScale, Chart as ChartJS, LinearScale, Tooltip } from 'chart.js'
 import { ChevronDown, ChevronRight, X } from 'lucide-vue-next'
 import { usePlanner } from '../../stores/planner'
 import { MONTHS, daysInMonth, endOfMonthISO, formatDate, parseISO, toISO } from '../../lib/calendar'
-import { assignmentSpan } from '../../lib/planning'
+import { assignmentSpan, fmtHours, fmtNum, poolDailyAllocation } from '../../lib/planning'
 import { withAlpha } from '../../lib/color'
+import { histogramData, histogramOptions, shareLine, sumItems } from './distributionChart'
+
+ChartJS.register(BarElement, CategoryScale, LinearScale, Tooltip)
 
 const planner = usePlanner()
 const EPS = 1e-9
@@ -141,6 +146,37 @@ function stretchesOf(person, year, month) {
   return out
 }
 
+/** Daily stacked load of this person's pool for one month, on the same scale as the yearly pool chart. */
+function histogramFor(month) {
+  const personPool = pool.value
+  const year = planner.year
+  const empty = { allocated: false, data: { labels: [], datasets: [] }, options: {} }
+  if (!personPool) return empty
+  const daily = poolDailyAllocation(planner.ctx, personPool, planner.state.activities, planner.results, year, month)
+  const acts = {}
+  for (const item of daily.series) acts[item.activityId] = { load: item.load, hours: item.hours }
+  const count = personPool.members.length
+  const people = (n) => `${fmtNum(n, 1)} ${n === 1 ? 'person' : 'people'}`
+  return {
+    allocated: daily.series.length > 0,
+    data: histogramData(planner.allocByActivity, { acts }, {
+      scale: 1 / (count || 1),
+      barThickness: 10,
+      labels: daily.days.map((day) => String(day.day)),
+    }),
+    options: histogramOptions({
+      year: () => year,
+      bucketLabel: (index) => `${daily.days[index].day} ${MONTHS[month]} ${year}`,
+      label: (c) =>
+        `${c.dataset.label} · ${c.dataset.laneName}: ${people((c.parsed.y / 100) * count)} · ${shareLine(c.parsed.y, c.dataset.hours[c.dataIndex])}`,
+      footer: (items) => {
+        const [pct, hours] = sumItems(items)
+        return `Total ${fmtNum(pct, 0)}% · ${fmtNum((pct / 100) * count, 1)} of ${count} ${count === 1 ? 'person' : 'people'} · ${fmtHours(hours)} h`
+      },
+    }),
+  }
+}
+
 const monthTables = computed(() => {
   const person = member.value
   if (!person) return []
@@ -249,6 +285,10 @@ const monthTables = computed(() => {
     const loose = planner.state.activities.filter((act) => !used.has(act.laneId) && fits(act)).sort(byStart)
     if (loose.length) choices.push({ id: 'none', name: 'No project', acts: loose })
 
+    const finishes = rows
+      .filter((row) => row.mode === 'estimate' && row.end)
+      .map((row) => ({ id: row.id, name: row.name, label: formatDate(row.end) }))
+
     return {
       month,
       label,
@@ -256,6 +296,8 @@ const monthTables = computed(() => {
       rows,
       totals,
       choices,
+      histogram: histogramFor(month),
+      finishes,
       status: monthStatus(working, present, under, over),
       statusClass: over ? 'text-red-300' : under ? 'text-amber-300' : present ? 'text-emerald-300' : 'text-zinc-500',
       stretches: stretchesOf(person, year, month),
@@ -404,7 +446,8 @@ onBeforeUnmount(() => {
             <h2 class="text-base font-semibold text-zinc-100">{{ member.name }}</h2>
             <p class="text-xs text-zinc-500">
               {{ pool?.name }} · {{ member.hoursPerDay }} h/day = 1 FTE · {{ planner.year }}. Each month is a day grid:
-              rows are activities, columns are the days. Select working days and set the percent of 1 FTE. Vacation and
+              rows are activities, columns are the days. Above an open month, that pool's load is one bar per day.
+              Select working days and set the percent of 1 FTE. Vacation and
               illness are not days to fill. On an estimate, the percent changes the day the work finishes. Fixed dates stay put.
             </p>
           </div>
@@ -426,6 +469,30 @@ onBeforeUnmount(() => {
             </button>
 
             <div v-if="!collapsed.has(month.month)" class="space-y-2 px-3 py-2">
+              <div class="space-y-1" :data-pool-histogram="month.month">
+                <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <p class="text-[11px] text-zinc-500">
+                    {{ pool.name }} · {{ month.label }} {{ planner.year }} · one bar per day · 100% is the whole pool fully loaded
+                  </p>
+                  <span
+                    v-for="finish in month.finishes"
+                    :key="finish.id"
+                    class="text-[11px] text-indigo-300"
+                    :data-finish="finish.id"
+                    >{{ finish.name }} ends {{ finish.label }}</span
+                  >
+                </div>
+                <div v-if="month.histogram.allocated" class="relative h-36 w-full">
+                  <Bar
+                    :data="month.histogram.data"
+                    :options="month.histogram.options"
+                    dataset-id-key="activityId"
+                    :aria-label="`Daily allocation of ${pool.name} in ${month.label}`"
+                  />
+                </div>
+                <p v-else class="text-xs text-zinc-600">No {{ pool.name }} allocation in {{ month.label }}.</p>
+              </div>
+
               <div class="overflow-x-auto">
                 <table class="border-collapse select-none">
                   <thead>

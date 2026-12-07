@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { endOfMonthISO, toISO } from '../calendar'
 import { makeCalendar } from '../workdays'
-import { applyMemberMonthShare, applyMemberSpanShare, computeActivity, memberMonthPieces, memberMonthQuota, memberMonthShape } from '../planning'
+import {
+  applyMemberMonthShare,
+  applyMemberSpanShare,
+  computeActivity,
+  memberMonthPieces,
+  memberMonthQuota,
+  memberMonthShape,
+  poolDailyAllocation,
+} from '../planning'
 
 const cal = makeCalendar({})
 
@@ -163,6 +171,68 @@ describe('member month shape', () => {
     expect(january.max).toBe(0)
     expect(memberMonthPieces(act, ctx, 'm1', 2026, 0)).toBeNull()
     expect(memberMonthPieces(activity({ assignments: [{ id: 's1', memberId: 'm1', share: 1, from: null, to: null }] }), ctx, 'm1', 2026, 0).whole).toBe(true)
+  })
+})
+
+describe('pool daily allocation', () => {
+  const ctx = context()
+  const pool = ctx.pools[0]
+  const at = (daily, iso) => daily.days.findIndex((day) => day.iso === iso)
+
+  it('splits a working day across two activities and leaves the weekend at zero', () => {
+    const build = activity({
+      id: 'build',
+      start: '2026-01-01',
+      end: '2026-01-31',
+      assignments: [{ id: 's1', memberId: 'm1', share: 1, from: null, to: null }],
+    })
+    const test = activity({
+      id: 'test',
+      start: '2026-01-01',
+      end: '2026-01-31',
+      assignments: [{ id: 's2', memberId: 'm2', share: 0.5, from: null, to: null }],
+    })
+    const daily = poolDailyAllocation(
+      ctx,
+      pool,
+      [build, test],
+      { build: computeActivity(build, ctx), test: computeActivity(test, ctx) },
+      2026,
+      0,
+    )
+    expect(daily.days).toHaveLength(31)
+    expect(daily.days[0]).toMatchObject({ iso: '2026-01-01', day: 1, working: true })
+    const thursday = at(daily, '2026-01-01')
+    const saturday = at(daily, '2026-01-03')
+    const buildSeries = daily.series.find((item) => item.activityId === 'build')
+    const testSeries = daily.series.find((item) => item.activityId === 'test')
+    expect(buildSeries.load[thursday]).toBeCloseTo(1)
+    expect(buildSeries.hours[thursday]).toBeCloseTo(6)
+    expect(testSeries.load[thursday]).toBeCloseTo(0.5)
+    expect(testSeries.hours[thursday]).toBeCloseTo(3)
+    expect(daily.days[saturday].working).toBe(false)
+    expect(buildSeries.load[saturday]).toBe(0)
+    expect(testSeries.hours[saturday]).toBe(0)
+  })
+
+  it('stops an estimate on the scaled last day and books nothing after it', () => {
+    const study = activity({
+      id: 'study',
+      mode: 'estimate',
+      start: '2026-01-05',
+      end: null,
+      estimate: { dev: 33 },
+      assignments: [{ id: 's1', memberId: 'm1', share: 1, from: null, to: null }],
+    })
+    const result = computeActivity(study, ctx)
+    expect(result.end).toBe('2026-01-12')
+    const daily = poolDailyAllocation(ctx, pool, [study], { study: result }, 2026, 0)
+    const series = daily.series[0]
+    expect(series.load[at(daily, '2026-01-09')]).toBeCloseTo(1)
+    expect(series.hours[at(daily, '2026-01-12')]).toBeCloseTo(3)
+    expect(series.load[at(daily, '2026-01-12')]).toBeCloseTo(0.5)
+    expect(series.load[at(daily, '2026-01-13')]).toBe(0)
+    expect(series.hours[at(daily, '2026-01-10')]).toBe(0)
   })
 })
 

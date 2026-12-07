@@ -1,4 +1,4 @@
-import { addDays, diffDays, endOfMonthISO, monthKey, parseISO, parseKey, toISO } from './calendar'
+import { addDays, daysInMonth, diffDays, endOfMonthISO, monthKey, parseISO, parseKey, toISO } from './calendar'
 
 const MAX_YEARS = 10
 const MAX_TAIL_DAYS = 3 * 366
@@ -471,6 +471,45 @@ export function activityAllocations(ctx, lanes, activities, results, year) {
     })
   }
   return { year, acts, pools, members }
+}
+
+/**
+ * Booked load of one pool on each calendar day of a month, split by activity.
+ * `days` is every day of the month. Each series entry is an activity that books the pool
+ * on at least one day: `load[i]` is the sum of member FTE (booked hours / hours per day)
+ * and `hours[i]` the booked man-hours. Divide `load` by the pool size for a share of the
+ * whole pool, where 1 means everyone is fully loaded. Weekends and days with no booking are 0.
+ * Hours come from `computeActivity`'s `daily` map, so an estimate's partial last day is scaled
+ * and days after that finish contribute nothing.
+ */
+export function poolDailyAllocation(ctx, pool, activities, results, year, month) {
+  const memberIds = new Set((pool?.members || []).map((m) => m.id))
+  const count = daysInMonth(year, month)
+  const days = Array.from({ length: count }, (_, i) => {
+    const iso = toISO(year, month, i + 1)
+    return { iso, day: i + 1, working: ctx.cal.isWorkingISO(iso) }
+  })
+  const series = []
+  for (const act of activities || []) {
+    const daily = results?.[act.id]?.daily || {}
+    const load = Array(count).fill(0)
+    const hours = Array(count).fill(0)
+    let any = false
+    for (const memberId of memberIds) {
+      const booked = daily[memberId]
+      if (!booked) continue
+      const hpd = ctx.members[memberId]?.hoursPerDay || 0
+      for (let i = 0; i < count; i++) {
+        const h = booked[days[i].iso] || 0
+        if (!(h > EPS)) continue
+        hours[i] += h
+        load[i] += hpd > 0 ? h / hpd : 0
+        any = true
+      }
+    }
+    if (any) series.push({ activityId: act.id, load, hours })
+  }
+  return { days, series }
 }
 
 const SHARE_STEP = 0.05
