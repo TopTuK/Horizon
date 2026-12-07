@@ -1,20 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { MONTH_W, dateEndToX, dateToX, formatDate } from '../calendar'
+import { activityAllocations, computeActivity, poolLoad, poolYearHours } from '../planning'
 import { makeCalendar } from '../workdays'
-import {
-  activityAllocations,
-  computeActivity,
-  findOverloads,
-  memberDailyLoad,
-  memberYearDays,
-  poolLoad,
-  poolYearHours,
-} from '../planning'
-import { buildPlanReport, reportFilename } from '../report'
+import { buildPlanReport, chartTicks, ganttBar, monthLabel, reportFilename, utilizationLabel } from '../report'
 import { renderReportHtml } from '../reportHtml'
 
 const GENERATED = new Date(2026, 10, 30, 13, 5)
+const YEAR_SPAN = 12 * MONTH_W
 
 function reportFor(state, year, planName = 'Alpha') {
   const members = {}
@@ -25,7 +19,6 @@ function reportFor(state, year, planName = 'Alpha') {
     cal: makeCalendar(state.dayOverrides || {}),
   }
   const results = Object.fromEntries(state.activities.map((activity) => [activity.id, computeActivity(activity, ctx)]))
-  const overloads = findOverloads(ctx, memberDailyLoad(results))
   const allocByActivity = activityAllocations(ctx, state.swimlanes, state.activities, results, year)
   const load = poolLoad(ctx, results, {}, year, {})
   const report = buildPlanReport({
@@ -37,9 +30,8 @@ function reportFor(state, year, planName = 'Alpha') {
     results,
     load,
     allocByActivity,
-    overloads,
   })
-  return { report, ctx, results, allocByActivity, overloads }
+  return { report, ctx, results, allocByActivity, load }
 }
 
 function plan() {
@@ -89,109 +81,150 @@ describe('report filenames', () => {
   })
 })
 
+describe('ganttBar', () => {
+  it('places a bar inside the year and clips one that crosses it', () => {
+    const bar = ganttBar('2026-01-05', '2026-01-09', 2026)
+    expect(bar.clippedLeft).toBe(false)
+    expect(bar.clippedRight).toBe(false)
+    expect(bar.left).toBeCloseTo(dateToX('2026-01-05', 2026) / YEAR_SPAN)
+    expect(bar.width).toBeCloseTo((dateEndToX('2026-01-09', 2026) - dateToX('2026-01-05', 2026)) / YEAR_SPAN)
+
+    expect(ganttBar('2025-12-01', '2026-02-01', 2026)).toMatchObject({ left: 0, clippedLeft: true, clippedRight: false })
+    expect(ganttBar('2026-11-01', '2027-02-01', 2026).clippedRight).toBe(true)
+    expect(ganttBar('2027-01-04', '2027-01-08', 2026)).toBeNull()
+  })
+})
+
+describe('chartTicks', () => {
+  it('keeps the 100% tick and grows the axis when a month runs over', () => {
+    expect(chartTicks(100)).toEqual([0, 50, 100])
+    expect(chartTicks(140)).toEqual([0, 50, 100, 140])
+  })
+})
+
 describe('buildPlanReport', () => {
-  it('lists every activity and keeps the selected year hours, shares, and distribution', () => {
+  it('lists every activity on the gantt and keeps the selected year load and utilization', () => {
     const state = plan()
-    const { report, ctx, results, allocByActivity } = reportFor(state, 2026)
+    const { report, ctx, results, allocByActivity, load } = reportFor(state, 2026)
 
     expect(report.generatedAtLabel).toBe('2026-11-30 13:05')
-    expect(report.pools[0].capacityHours).toBeCloseTo(poolYearHours(ctx, state.pools[0], 2026))
-    expect(report.pools[0].members[0].capacityHours).toBeCloseTo(memberYearDays(ctx, state.pools[0].members[0], 2026) * 6)
-    expect(report.pools[0].bookedHours).toBeCloseTo(30)
-    expect(report.pools[0].members[0].bookedHours).toBeCloseTo(30)
-    expect(report.pools[0].members[0].absences).toEqual([{ kind: 'vacation', from: '2026-02-02', to: '2026-02-06' }])
+    expect(report.gantt.rows.map((row) => row.id)).toEqual(['lane', 'a1', 'later'])
 
-    expect(report.projects[0].activities.map((activity) => activity.name)).toEqual(['<script>', 'Later'])
-    const current = report.projects[0].activities[0]
-    expect(current.complete).toBe(true)
-    expect(current.pools[0].estimate).toBe(30)
-    expect(current.pools[0].planned).toBeCloseTo(30)
-    expect(current.pools[0].missing).toBeCloseTo(0)
-    expect(current.yearHours).toBeCloseTo(30)
+    const current = report.gantt.rows.find((row) => row.id === 'a1')
+    expect(current.name).toBe('<script>')
+    expect(current.start).toBe(results.a1.start)
+    expect(current.end).toBe(results.a1.end)
+    expect(current.startLabel).toBe(formatDate(current.start))
+    expect(current.endLabel).toBe(formatDate(current.end))
+    expect(current.bar).not.toBeNull()
+    expect(current.bar.clippedLeft).toBe(false)
+    expect(current.bar.clippedRight).toBe(false)
+    expect(current.bar.left).toBeCloseTo(dateToX(current.start, 2026) / YEAR_SPAN)
+    expect(current.bar.width).toBeCloseTo((dateEndToX(current.end, 2026) - dateToX(current.start, 2026)) / YEAR_SPAN)
 
-    const thisYear = report.allocations.find((row) => row.activityId === 'a1')
-    expect(thisYear.share).toBe(1)
-    expect(thisYear.fromLabel).toBe('follows the activity')
-    expect(thisYear.toLabel).toBe('until done')
-    expect(thisYear.yearHours).toBeCloseTo(results.a1.byAssignment.s1)
-    expect(results.later.byAssignment.s2).toBeGreaterThan(0)
-    expect(report.allocations.find((row) => row.activityId === 'later').yearHours).toBe(0)
+    const later = report.gantt.rows.find((row) => row.id === 'later')
+    expect(later.start.startsWith('2027')).toBe(true)
+    expect(later.bar).toBeNull()
 
-    expect(report.distribution.pools[0].months[0].hours).toBeCloseTo(allocByActivity.pools.dev.hours[0])
-    expect(report.distribution.pools[0].months[0].load).toBeCloseTo(allocByActivity.pools.dev.load[0])
-    const cell = report.distribution.members[0].months[0].activities.find((activity) => activity.id === 'a1')
-    expect(cell.hours).toBeCloseTo(allocByActivity.members.m1.acts.a1.hours[0])
-    expect(cell.load).toBeCloseTo(allocByActivity.members.m1.acts.a1.load[0])
-    expect(report.distribution.members[0].months[0].activities.map((activity) => activity.id)).not.toContain('later')
+    const histogram = report.poolHistograms[0]
+    expect(histogram.capacityHours).toBeCloseTo(poolYearHours(ctx, state.pools[0], 2026))
+    expect(histogram.bookedHours).toBeCloseTo(30)
+    const scale = 1
+    const monthLoad = allocByActivity.pools.dev.load[0]
+    const monthHours = allocByActivity.pools.dev.hours[0]
+    expect(histogram.months[0].totalLabel).toBe(monthLabel(monthLoad, monthHours, scale))
+    const segment = histogram.months[0].segments.find((item) => item.id === 'a1')
+    expect(segment.pct).toBe(Math.round(allocByActivity.pools.dev.acts.a1.load[0] * scale * 100 * 100) / 100)
+    expect(histogram.activities.map((item) => item.id)).not.toContain('later')
+    expect(histogram.axisMax).toBeGreaterThanOrEqual(100)
+
+    const project = report.projectUtilization[0].projects[0]
+    expect(project.name).toBe('KNIS')
+    const row = load[0]
+    const entry = results.a1.months[row.key].pools.dev
+    expect(project.months[0].hours).toBeCloseTo(entry.hours)
+    expect(project.months[0].people).toBeCloseTo(entry.people)
+    expect(project.months[0].pct).toBeCloseTo(row.pools.dev.capacity ? (entry.hours / row.pools.dev.capacity) * 100 : 0)
+    expect(project.months[0].label).toBe(utilizationLabel(project.months[0]))
+    expect(project.yearHours).toBeCloseTo(project.months.reduce((sum, month) => sum + month.hours, 0))
+    expect(report.projectUtilization[0].months[0].segments.map((item) => item.id)).toContain('lane')
   })
 
-  it('keeps an overload in the selected year and drops one outside it', () => {
-    const member = { id: 'm1', name: 'Ada', hoursPerDay: 6, absences: [] }
-    const pool = { id: 'dev', name: 'Dev', color: '#818cf8', members: [member] }
-    const activity = (id, start, end) => ({
-      id,
-      laneId: 'lane',
-      name: id,
+  it('keeps activities outside the year on the gantt and omits a project that books nothing', () => {
+    const state = plan()
+    state.swimlanes.push({ id: 'future', name: 'Future', color: '#f59e0b' })
+    state.activities.push({
+      id: 'far',
+      laneId: 'future',
+      name: 'Far',
       mode: 'fixed',
-      start,
-      end,
-      assignments: [{ id: `${id}-s`, memberId: 'm1', share: 1, from: null, to: null }],
+      start: '2027-03-01',
+      end: '2027-03-05',
+      assignments: [{ id: 'far-s', memberId: 'm1', share: 1, from: null, to: null }],
     })
-    const state = {
-      pools: [pool],
-      swimlanes: [{ id: 'lane', name: 'P', color: '#818cf8' }],
-      activities: [
-        activity('now', '2026-01-05', '2026-01-09'),
-        activity('now2', '2026-01-05', '2026-01-09'),
-        activity('later', '2027-01-04', '2027-01-08'),
-        activity('later2', '2027-01-04', '2027-01-08'),
-      ],
-    }
     const { report } = reportFor(state, 2026)
 
-    expect(report.overloads).toHaveLength(1)
-    expect(report.overloads[0]).toMatchObject({ from: '2026-01-05', to: '2026-01-09', days: 5 })
-    expect(report.overloads[0].peakShare).toBeCloseTo(2)
-    expect(report.overloads[0].activityNames.sort()).toEqual(['now', 'now2'])
-    expect(report.allocations.find((row) => row.activityId === 'now')).toMatchObject({
-      fromLabel: 'follows the activity',
-      toLabel: 'activity end',
-    })
-    expect(report.allocations.find((row) => row.activityId === 'now').yearHours).toBeCloseTo(30)
-    expect(report.allocations.find((row) => row.activityId === 'later').yearHours).toBe(0)
+    expect(report.gantt.rows.map((row) => row.id)).toEqual(['lane', 'a1', 'later', 'future', 'far'])
+    const far = report.gantt.rows.find((row) => row.id === 'far')
+    expect(far.bar).toBeNull()
+    expect(far.startLabel).toBe('1 Mar 2027')
+    expect(far.endLabel).toBe('5 Mar 2027')
+    expect(report.projectUtilization[0].projects.map((project) => project.id)).toEqual(['lane'])
   })
 
   it('still describes an empty plan', () => {
     const { report } = reportFor({ pools: [], swimlanes: [], activities: [] }, 2026, 'Empty')
     const html = renderReportHtml(report)
 
-    expect(report.projects).toEqual([])
-    expect(report.allocations).toEqual([])
-    expect(html).toContain('Pools and people')
-    expect(html).toContain('No pools.')
+    expect(report.gantt.rows).toEqual([])
+    expect(report.poolHistograms).toEqual([])
+    expect(report.projectUtilization).toEqual([])
+    expect(html).toContain('Gantt')
     expect(html).toContain('No activities.')
-    expect(html).toContain('No allocations.')
-    expect(html).toContain('No one is over 1 FTE in this year.')
-    expect(html).toContain('Distribution')
+    expect(html).toContain('Pool load')
+    expect(html).toContain('No pools.')
+    expect(html).toContain('Monthly utilization by project')
     expect(html).toContain('working days in the calendar')
     expect(html).not.toContain('business days')
   })
 })
 
 describe('renderReportHtml', () => {
-  it('escapes names and includes the plan, the person, the activity, and the months', () => {
-    const html = renderReportHtml(reportFor(plan(), 2026).report)
+  it('escapes names and prints the gantt, the charts, and the month tables', () => {
+    const state = plan()
+    state.activities.push({
+      id: 'span',
+      laneId: 'lane',
+      name: 'Span',
+      mode: 'fixed',
+      start: '2025-12-15',
+      end: '2027-02-02',
+      assignments: [],
+    })
+    state.pools.push({ id: 'qa', name: 'Empty Pool', color: '#aaaaaa', members: [] })
+    const report = reportFor(state, 2026).report
+    report.planName = 'A & B'
+    const html = renderReportHtml(report)
 
-    expect(html).toContain('Alpha')
-    expect(html).toContain('Ann &amp; Bob')
-    expect(html).not.toContain('Ann & Bob')
+    expect(html).toContain('A &amp; B')
+    expect(html).not.toContain('A & B')
     expect(html).toContain('&lt;script&gt;')
     expect(html).not.toContain('<script>')
+    expect(html).toContain('5 Jan 2026')
+    expect(html).toContain('4 Jan 2027')
+    expect(html).toContain('15 Dec 2025')
+    expect(html).toContain('2 Feb 2027')
+    expect(html).toContain('class="clip clip-l"')
+    expect(html).toContain('class="clip clip-r"')
     expect(html).toContain('>Jan<')
-    expect(html).toContain('follows the activity')
-    expect(html).toContain('until done')
-    expect(html).toContain('Vacation 2 Feb 2026 - 6 Feb 2026')
-    expect(html).not.toContain('1 Dec 2025')
+    expect(html).toContain('<svg')
+    expect(html).toContain('#dc2626')
+    expect(html).toContain('No allocations in 2026.')
+    expect(html).toContain('No project booked this pool in 2026.')
+    expect(html).toContain('people')
+    expect(html).toContain('window.print()')
+    expect(html).toContain('@page { size: A4 landscape')
+    expect(html).toMatch(/@media print[\s\S]*\.print\s*\{\s*display:\s*none/)
     expect(html).toContain('2026-11-30 13:05')
   })
 
@@ -217,7 +250,8 @@ describe('createReportPdf', () => {
       const { createReportPdf } = await import('../reportPdf')
       const report = structuredClone(reportFor(plan(), 2026).report)
       report.planName = 'План'
-      report.pools[0].members[0].name = 'Анна'
+      report.poolHistograms[0].name = 'Пул'
+      report.gantt.rows[1].name = 'Задача'
       const doc = await createReportPdf(report)
 
       expect(fetchMock).toHaveBeenCalled()
