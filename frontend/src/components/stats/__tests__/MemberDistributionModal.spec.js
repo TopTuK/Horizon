@@ -63,6 +63,13 @@ describe('member distribution modal', () => {
     expect(wrapper.get('[data-month="1"] [aria-expanded="false"]').exists()).toBe(true)
     expect(wrapper.find('[data-month="1"] table').exists()).toBe(false)
     expect(wrapper.get(`[data-activity="${build.id}"][data-day="2026-01-05"]`).text()).toBe('100')
+    expect(wrapper.get('[data-pool-histogram="0"]').exists()).toBe(true)
+    expect(wrapper.find('[data-month="1"] [data-pool-histogram]').exists()).toBe(false)
+    const histogram = () => wrapper.get('[data-month="0"]').findComponent({ name: 'Bar' })
+    expect(histogram().props('data').labels).toHaveLength(31)
+    expect(histogram().attributes('aria-label')).toContain('Jan')
+    const before = [...histogram().props('data').datasets[0].data]
+    expect(before[4]).toBeGreaterThan(0)
 
     const select = wrapper.get('[aria-label="Add an activity in Jan"]')
     expect(select.text()).toContain('Later')
@@ -87,6 +94,9 @@ describe('member distribution modal', () => {
       { share: 1, from: '2026-01-12', to: null },
     ])
     expect(wrapper.get('[data-total="2026-01-05"]').text()).toBe('50')
+    const after = histogram().props('data').datasets[0].data
+    expect(after[4]).toBeCloseTo(before[4] / 2)
+    expect(after[11]).toBeCloseTo(before[11])
     expect(wrapper.get('[data-total="2026-01-05"]').classes()).toContain('text-amber-300')
 
     await select.setValue(later.id)
@@ -150,8 +160,10 @@ describe('member distribution modal', () => {
     await flushPromises()
 
     const label = () => wrapper.get(`[data-end="${estimate.id}"]`).text()
+    const summary = () => wrapper.get(`[data-finish="${estimate.id}"]`).text()
     const before = label()
     expect(before).toMatch(/^ends /)
+    expect(summary()).toContain(before)
 
     await selectSpan(estimate.id, '2026-01-05', '2026-01-09')
     const quota = wrapper.get('[aria-label="Selected quota, percent of 1 FTE"]')
@@ -160,6 +172,7 @@ describe('member distribution modal', () => {
     await flushPromises()
 
     expect(label()).not.toBe(before)
+    expect(summary()).toContain(label())
     expect(planner.getActivity(estimate.id).mode).toBe('estimate')
     expect(planner.getActivity(estimate.id).start).toBe('2026-01-05')
     expect(planner.getActivity(estimate.id).end).toBe(storedEnd)

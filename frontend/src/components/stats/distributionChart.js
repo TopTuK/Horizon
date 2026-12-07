@@ -24,9 +24,9 @@ export function sumItems(items) {
  * Chart.js data of one allocation histogram (a pool or a member): its activities in stack order,
  * as % of a full workload. `scale` turns a pool's FTE-people into a share of its members.
  */
-export function histogramData(alloc, series, { hidden = new Set(), scale = 1, barThickness } = {}) {
+export function histogramData(alloc, series, { hidden = new Set(), scale = 1, barThickness, labels = MONTHS } = {}) {
   return {
-    labels: MONTHS,
+    labels,
     datasets: alloc.acts
       .filter((a) => series?.acts[a.id])
       .map((a) => {
@@ -53,7 +53,7 @@ export function histogramData(alloc, series, { hidden = new Set(), scale = 1, ba
  * `label` formats one activity line of the tooltip, `footer` its total.
  * `onBarClick`, when set, receives the month index of a bar. Pool charts leave it unset.
  */
-export function histogramOptions({ year, label, footer, onBarClick }) {
+export function histogramOptions({ year, label, footer, onBarClick, bucketLabel }) {
   return {
     responsive: true,
     maintainAspectRatio: false,
@@ -76,7 +76,8 @@ export function histogramOptions({ year, label, footer, onBarClick }) {
       tooltip: {
         mode: 'allocation',
         callbacks: {
-          title: (items) => (items.length ? `${MONTHS[items[0].dataIndex]} ${year()}` : ''),
+          title: (items) =>
+            items.length ? (bucketLabel ? bucketLabel(items[0].dataIndex) : `${MONTHS[items[0].dataIndex]} ${year()}`) : '',
           label,
           footer: (items) => (items.length ? footer(items) : ''),
         },

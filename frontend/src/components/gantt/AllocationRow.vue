@@ -116,7 +116,7 @@ function dragChip(e, cell, member, pool) {
       class="flex shrink-0 cursor-pointer flex-col justify-center gap-1 border-r border-zinc-800/70 px-1.5 py-1.5 transition hover:bg-zinc-800/30"
       :class="[!cell.editable && 'opacity-30', hotCell === cell.m && 'drop-hot']"
       :style="{ width: MONTH_W + 'px' }"
-      :title="cell.editable ? 'Click to edit assignments · drop a person here to assign from this month' : ''"
+      :title="cell.editable ? 'Click to open the activity · drop a person here to assign from this month' : ''"
       @click="cell.editable && (planner.editingId = activity.id)"
       @dragover="onDragOver($event, cell)"
       @dragleave="hotCell = null"
