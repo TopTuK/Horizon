@@ -3,7 +3,8 @@ import { computed } from 'vue'
 import draggable from 'vuedraggable'
 import { CalendarDays, CalendarRange, Hourglass, Plus } from 'lucide-vue-next'
 import { usePlanner } from '../../stores/planner'
-import { MONTHS, MONTH_W, YEARS, dateToX, toISO } from '../../lib/calendar'
+import { MONTHS, MONTH_W, dateToX, toISO } from '../../lib/calendar'
+import YearPicker from '../YearPicker.vue'
 import { endDrag, startDrag } from '../../lib/dnd'
 import SwimlaneRow from './SwimlaneRow.vue'
 import LoadFooter from './LoadFooter.vue'
@@ -48,17 +49,7 @@ const width = LABEL_W + 12 * MONTH_W
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <div class="flex rounded-lg border border-zinc-800 bg-zinc-900 p-0.5">
-          <button
-            v-for="y in YEARS"
-            :key="y"
-            class="rounded-md px-3 py-1 text-sm transition"
-            :class="y === planner.year ? 'bg-indigo-500 text-white' : 'text-zinc-400 hover:text-zinc-100'"
-            @click="planner.year = y"
-          >
-            {{ y }}
-          </button>
-        </div>
+        <YearPicker v-model="planner.year" />
         <div
           draggable="true"
           class="flex cursor-grab items-center gap-1.5 rounded-full border border-indigo-500/50 bg-indigo-500/10 px-3 py-1.5 text-sm text-indigo-200"

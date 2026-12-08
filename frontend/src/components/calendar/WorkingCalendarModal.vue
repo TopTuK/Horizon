@@ -2,7 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RotateCcw, X } from 'lucide-vue-next'
 import { usePlanner } from '../../stores/planner'
-import { MONTHS, YEARS, daysInMonth, monthKey } from '../../lib/calendar'
+import { MONTHS, daysInMonth, monthKey } from '../../lib/calendar'
+import YearPicker from '../YearPicker.vue'
 import { isDefaultWorking } from '../../lib/workdays'
 
 const planner = usePlanner()
@@ -101,17 +102,7 @@ onBeforeUnmount(() => {
             <p class="text-xs text-zinc-500">Click a day to toggle it, drag across days to paint, or click a weekday header to toggle that weekday for the month.</p>
           </div>
           <div class="ml-auto flex items-center gap-3">
-            <div class="flex rounded-lg border border-zinc-800 bg-zinc-900 p-0.5">
-              <button
-                v-for="y in YEARS"
-                :key="y"
-                class="rounded-md px-3 py-1 text-sm transition"
-                :class="y === year ? 'bg-indigo-500 text-white' : 'text-zinc-400 hover:text-zinc-100'"
-                @click="year = y"
-              >
-                {{ y }}
-              </button>
-            </div>
+            <YearPicker v-model="year" title="Calendar year" />
             <div class="text-sm text-zinc-400">
               <span class="font-semibold text-zinc-100">{{ yearTotal }}</span> working days
             </div>

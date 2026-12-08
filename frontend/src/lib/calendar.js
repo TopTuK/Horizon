@@ -1,4 +1,16 @@
-export const YEARS = [2026, 2027, 2028]
+/** First year a roadmap can be planned in. */
+export const FIRST_YEAR = 2026
+/** Last year offered by default. 2029, 2030, and every year after them stay reachable through here. */
+export const LAST_YEAR = 2100
+export const YEARS = Array.from({ length: LAST_YEAR - FIRST_YEAR + 1 }, (_, i) => FIRST_YEAR + i)
+
+/** Years in the picker. A plan already set outside {@link YEARS} stays selectable. */
+export function yearOptions(selected) {
+  if (!Number.isInteger(selected) || (selected >= FIRST_YEAR && selected <= LAST_YEAR)) return YEARS
+  const start = Math.min(FIRST_YEAR, selected)
+  const end = Math.max(LAST_YEAR, selected)
+  return Array.from({ length: end - start + 1 }, (_, i) => start + i)
+}
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 export const MONTH_W = 128
 

@@ -5,7 +5,7 @@ import { Download, FileText, LogOut, Pencil, RotateCcw, Upload, UserPlus } from 
 import { usePlanner } from '../stores/planner'
 import { usePlans } from '../stores/plans'
 import { useAuth } from '../stores/authStore'
-import { YEARS } from '../lib/calendar'
+import YearPicker from './YearPicker.vue'
 import { clockTime } from '../lib/format'
 import { initials } from '../lib/planning'
 import PlanNameDialog from './PlanNameDialog.vue'
@@ -177,9 +177,7 @@ async function signOut() {
           </button>
           <span class="text-xs" :class="status.class">{{ status.text }}</span>
         </template>
-        <select v-model.number="planner.year" class="field" title="Planning year">
-          <option v-for="y in YEARS" :key="y" :value="y">{{ y }}</option>
-        </select>
+        <YearPicker v-model="planner.year" />
         <div v-if="planner.loadStatus === 'ready'" ref="reportRoot" class="relative">
           <button
             type="button"
