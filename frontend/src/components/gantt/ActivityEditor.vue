@@ -1,13 +1,21 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { AlertTriangle, CalendarRange, CheckCircle2, Hourglass, Trash2, TrendingDown, X } from 'lucide-vue-next'
+import { AlertTriangle, CalendarRange, CheckCircle2, Hourglass, Plus, Trash2, TrendingDown, X } from 'lucide-vue-next'
 import { usePlanner } from '../../stores/planner'
 import { formatDate } from '../../lib/calendar'
+import { descendantIds } from '../../lib/hierarchy'
 import { allocationEnd, assignmentSpan, fmtHours, fmtNum, hasBurndown } from '../../lib/planning'
 
 const planner = usePlanner()
 const act = computed(() => planner.editing)
 const result = computed(() => act.value && planner.results[act.value.id])
+const schedule = computed(() => (act.value ? planner.schedules[act.value.id] : null))
+const childCount = computed(() => (act.value ? descendantIds(planner.state.activities, act.value.id).length : 0))
+const parentChoices = computed(() => {
+  if (!act.value) return []
+  const blocked = new Set([act.value.id, ...descendantIds(planner.state.activities, act.value.id)])
+  return planner.state.activities.filter((item) => item.laneId === act.value.laneId && !blocked.has(item.id))
+})
 const dateNote = ref('')
 const quickMemberId = ref('')
 
@@ -77,7 +85,15 @@ function setDate(edge, value) {
 }
 
 function remove() {
-  if (confirm(`Delete "${act.value.name}"?`)) planner.removeActivity(act.value.id)
+  const extra = childCount.value
+    ? ` and its ${childCount.value} child ${childCount.value === 1 ? 'activity' : 'activities'}`
+    : ''
+  if (confirm(`Delete "${act.value.name}"${extra}?`)) planner.removeActivity(act.value.id)
+}
+
+function addChild() {
+  const child = planner.addChild(act.value.id)
+  if (child) planner.editingId = child.id
 }
 
 function quickAllocate() {
@@ -112,13 +128,27 @@ function quickAllocate() {
       <div class="flex-1 space-y-6 overflow-y-auto px-5 py-5 text-sm">
         <div class="grid grid-cols-2 gap-3">
           <label class="col-span-2 flex flex-col gap-1 text-xs text-zinc-500">
-            Swimlane
+            Project
             <select
               class="field"
+              aria-label="Project"
               :value="act.laneId"
-              @change="planner.updateActivity(act.id, { laneId: $event.target.value })"
+              @change="planner.moveToProject(act.id, $event.target.value)"
             >
               <option v-for="l in planner.state.swimlanes" :key="l.id" :value="l.id">{{ l.name }}</option>
+            </select>
+          </label>
+
+          <label class="col-span-2 flex flex-col gap-1 text-xs text-zinc-500">
+            Parent
+            <select
+              class="field"
+              aria-label="Parent"
+              :value="act.parentId || ''"
+              @change="planner.setParent(act.id, $event.target.value || null)"
+            >
+              <option value="">None</option>
+              <option v-for="item in parentChoices" :key="item.id" :value="item.id">{{ item.name }}</option>
             </select>
           </label>
 
@@ -134,27 +164,44 @@ function quickAllocate() {
             </button>
           </div>
 
-          <label class="flex flex-col gap-1 text-xs text-zinc-500">
-            Start date
-            <input class="field" type="date" :value="act.start" @change="setDate('start', $event.target.value)" />
-          </label>
-          <label v-if="act.mode === 'fixed'" class="flex flex-col gap-1 text-xs text-zinc-500">
-            End date (working day)
-            <input
-              class="field"
-              type="date"
-              :value="act.end"
-              :min="act.start"
-              @change="setDate('end', $event.target.value)"
-            />
-          </label>
-          <div v-else class="flex flex-col gap-1 text-xs text-zinc-500">
-            Completion (calculated)
-            <div class="py-1 text-sm" :class="result.complete ? 'text-emerald-300' : 'text-red-300'">
-              {{ result.complete ? formatDate(result.end) : 'Not enough resources' }}
+          <template v-if="schedule?.rolledUp">
+            <div class="flex flex-col gap-1 text-xs text-zinc-500" data-roadmap-dates>
+              Start
+              <div class="py-1 text-sm text-zinc-100">{{ formatDate(schedule.start) }}</div>
             </div>
-          </div>
-          <p v-if="dateNote" class="col-span-2 text-[11px] text-amber-300">{{ dateNote }}</p>
+            <div class="flex flex-col gap-1 text-xs text-zinc-500">
+              End
+              <div class="py-1 text-sm text-zinc-100">{{ formatDate(schedule.end) }}</div>
+            </div>
+            <p class="col-span-2 text-[11px] text-zinc-400">Roadmap dates follow child activities.</p>
+          </template>
+          <template v-else>
+            <label class="flex flex-col gap-1 text-xs text-zinc-500">
+              Start date
+              <input class="field" type="date" :value="act.start" @change="setDate('start', $event.target.value)" />
+            </label>
+            <label v-if="act.mode === 'fixed'" class="flex flex-col gap-1 text-xs text-zinc-500">
+              End date (working day)
+              <input
+                class="field"
+                type="date"
+                :value="act.end"
+                :min="act.start"
+                @change="setDate('end', $event.target.value)"
+              />
+            </label>
+            <div v-else class="flex flex-col gap-1 text-xs text-zinc-500">
+              Completion (calculated)
+              <div class="py-1 text-sm" :class="result.complete ? 'text-emerald-300' : 'text-red-300'">
+                {{ result.complete ? formatDate(result.end) : 'Not enough resources' }}
+              </div>
+            </div>
+            <p v-if="dateNote" class="col-span-2 text-[11px] text-amber-300">{{ dateNote }}</p>
+          </template>
+
+          <button type="button" class="btn col-span-2 justify-center" @click="addChild">
+            <Plus class="size-4" /> Add child activity
+          </button>
 
           <template v-if="act.mode === 'estimate'">
             <label v-for="pool in pools" :key="pool.id" class="flex flex-col gap-1 text-xs text-zinc-500">

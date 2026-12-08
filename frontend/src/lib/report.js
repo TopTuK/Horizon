@@ -1,4 +1,5 @@
 import { MONTHS, MONTH_W, dateEndToX, dateToX, formatDate } from './calendar'
+import { roadmapRange, treeRows } from './hierarchy'
 import { fmtHours, fmtNum, poolDayHours, poolYearHours } from './planning'
 
 const EPS = 1e-9
@@ -96,6 +97,27 @@ function axisMaxOf(months) {
   return Math.ceil(peak / 10) * 10
 }
 
+function activityRows(acts, results, year, project) {
+  return treeRows(acts).map(({ activity, depth }) => {
+    const range = roadmapRange(activity, acts, results)
+    const start = range?.start || activity.start || ''
+    const end = range?.end || activity.end || activity.start || ''
+    return {
+      kind: 'activity',
+      id: activity.id,
+      projectId: project.id,
+      name: activity.name || 'Activity',
+      color: project.color,
+      depth,
+      start,
+      end,
+      startLabel: formatDate(start),
+      endLabel: formatDate(end),
+      bar: ganttBar(start, end, year),
+    }
+  })
+}
+
 function buildGantt(state, results, year) {
   const groups = []
   const byLane = new Map()
@@ -107,31 +129,16 @@ function buildGantt(state, results, year) {
     byLane.set(lane.id, group)
     groups.push(group)
   }
-  let orphans = null
-  for (const act of state.activities || []) {
-    let group = byLane.get(act.laneId)
-    if (!group) {
-      if (!orphans) {
-        orphans = { project: { kind: 'project', id: '', name: 'No project', color: '#71717a' }, activities: [] }
-        groups.push(orphans)
-      }
-      group = orphans
-    }
-    const result = results?.[act.id] || {}
-    const start = result.start || act.start || ''
-    const end = result.end || act.end || act.start || ''
-    group.activities.push({
-      kind: 'activity',
-      id: act.id,
-      projectId: group.project.id,
-      name: act.name || 'Activity',
-      color: group.project.color,
-      start,
-      end,
-      startLabel: formatDate(start),
-      endLabel: formatDate(end),
-      bar: ganttBar(start, end, year),
-    })
+  const placed = new Set()
+  for (const lane of state.swimlanes || []) {
+    const acts = (state.activities || []).filter((activity) => activity.laneId === lane.id)
+    for (const activity of acts) placed.add(activity.id)
+    byLane.get(lane.id).activities = activityRows(acts, results, year, byLane.get(lane.id).project)
+  }
+  const orphans = (state.activities || []).filter((activity) => !placed.has(activity.id))
+  if (orphans.length) {
+    const project = { kind: 'project', id: '', name: 'No project', color: '#71717a' }
+    groups.push({ project, activities: activityRows(orphans, results, year, project) })
   }
   return { rows: groups.flatMap((group) => [group.project, ...group.activities]) }
 }

@@ -68,6 +68,47 @@ describe('activity editor', () => {
     expect(select.element.value).toBe('')
   })
 
+  it('moves an activity and its children when the project changes', async () => {
+    const pinia = createPinia()
+    const planner = usePlanner(pinia)
+    const source = planner.addSwimlane('Source')
+    const dest = planner.addSwimlane('Destination')
+    const parent = planner.addActivity(source.id, '2026-01-05', 'fixed')
+    const child = planner.addChild(parent.id)
+    planner.editingId = parent.id
+
+    wrapper = mount(ActivityEditor, { global: { plugins: [pinia] }, attachTo: document.body })
+    await flushPromises()
+
+    await wrapper.get('[aria-label="Project"]').setValue(dest.id)
+    await flushPromises()
+
+    expect(planner.getActivity(parent.id).laneId).toBe(dest.id)
+    expect(planner.getActivity(parent.id).parentId).toBeNull()
+    expect(planner.getActivity(child.id).laneId).toBe(dest.id)
+    expect(planner.getActivity(child.id).parentId).toBe(parent.id)
+  })
+
+  it('shows read-only roadmap dates when the activity has children', async () => {
+    const pinia = createPinia()
+    const planner = usePlanner(pinia)
+    const lane = planner.addSwimlane('Platform')
+    const parent = planner.addActivity(lane.id, '2026-01-05', 'fixed')
+    planner.resizeActivity(parent.id, 'end', '2026-01-09')
+    const child = planner.addChild(parent.id)
+    planner.updateActivity(child.id, { start: '2026-02-02', end: '2026-02-06' })
+    planner.editingId = parent.id
+
+    wrapper = mount(ActivityEditor, { global: { plugins: [pinia] }, attachTo: document.body })
+    await flushPromises()
+
+    expect(wrapper.find('input[type="date"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Roadmap dates follow child activities.')
+    const dates = wrapper.get('[data-roadmap-dates]').text()
+    expect(dates).toContain('2 Feb 2026')
+    expect(wrapper.text()).toContain('6 Feb 2026')
+  })
+
   it('shows a range stored past an estimate finish as ending on that finish', async () => {
     const pinia = createPinia()
     const planner = usePlanner(pinia)

@@ -5,11 +5,11 @@ import { AlertTriangle, Copy, LogOut, Pencil, Plus, Trash2, Upload, UserPlus, Us
 import { useAuth } from '../stores/authStore'
 import { usePlans } from '../stores/plans'
 import {
-  VERSION,
+  canOpenDocument,
   defaultState,
   discardBrowserPlan,
   isValidState,
-  normalizeDocument,
+  prepareDocument,
   readBrowserPlan,
 } from '../lib/planDocument'
 import { timeAgo } from '../lib/format'
@@ -135,9 +135,9 @@ async function onImport(e) {
       throw new Error('This file is not a valid JSON file.')
     }
     if (!isValidState(data)) throw new Error('This file is not a Horizon roadmap export.')
-    if (data.version !== VERSION) throw new Error('This file was exported by another version of Horizon.')
+    if (!canOpenDocument(data)) throw new Error('This file was exported by another version of Horizon.')
     const name = file.name.replace(/\.json$/i, '').trim() || 'Imported plan'
-    const plan = await plans.create({ name, data: normalizeDocument(data) })
+    const plan = await plans.create({ name, data: prepareDocument(data) })
     await router.push(`/plan/${plan.id}`)
   }, 'The file could not be imported.')
 }
@@ -167,7 +167,7 @@ function leave(plan) {
 const saveBrowserPlan = () =>
   run(async () => {
     const data = browserPlan.value
-    await plans.create({ name: plans.nextName(`Roadmap ${data.selectedYear}`), data: normalizeDocument(data) })
+    await plans.create({ name: plans.nextName(`Roadmap ${data.selectedYear}`), data: prepareDocument(data) })
     discardBrowserPlan()
     browserPlan.value = null
   }, 'The plan from this browser could not be saved.')
