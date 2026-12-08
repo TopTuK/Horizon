@@ -172,6 +172,30 @@ describe('buildPlanReport', () => {
     expect(report.projectUtilization[0].projects.map((project) => project.id)).toEqual(['lane'])
   })
 
+  it('nests a child under its parent and rolls the parent dates up to the children', () => {
+    const state = plan()
+    state.activities.push({
+      id: 'child',
+      laneId: 'lane',
+      parentId: 'a1',
+      name: 'Child',
+      mode: 'fixed',
+      start: '2026-03-02',
+      end: '2026-03-20',
+      assignments: [],
+    })
+    const { report, results } = reportFor(state, 2026)
+    expect(report.gantt.rows.map((row) => row.id)).toEqual(['lane', 'a1', 'child', 'later'])
+    const parent = report.gantt.rows.find((row) => row.id === 'a1')
+    const child = report.gantt.rows.find((row) => row.id === 'child')
+    expect(parent.depth).toBe(0)
+    expect(child.depth).toBe(1)
+    expect(parent.start).toBe('2026-03-02')
+    expect(parent.end).toBe('2026-03-20')
+    expect(parent.start).not.toBe(results.a1.start)
+    expect(child.start).toBe(results.child.start)
+  })
+
   it('still describes an empty plan', () => {
     const { report } = reportFor({ pools: [], swimlanes: [], activities: [] }, 2026, 'Empty')
     const html = renderReportHtml(report)

@@ -16,14 +16,15 @@ import {
   poolLoad,
   uid,
 } from '../lib/planning'
+import { descendantIds, roadmapRange, subtreeIds, acceptsParent } from '../lib/hierarchy'
 import {
   DEFAULT_HOURS,
   LANE_COLORS,
-  VERSION,
+  canOpenDocument,
   defaultState,
   downloadJson,
   isValidState,
-  normalizeDocument,
+  prepareDocument,
 } from '../lib/planDocument'
 import { isMonthEditable } from '../components/gantt/editable'
 import { isDefaultWorking, makeCalendar } from '../lib/workdays'
@@ -62,6 +63,8 @@ export const usePlanner = defineStore('planner', () => {
   const serverRevision = ref(null)
   const editingId = ref(null)
   const expanded = ref({})
+  /** Missing means the children are visible. `false` collapses that activity's descendants. */
+  const treeOpen = ref({})
   const calendarModal = ref({ open: false, month: null })
   const absenceModal = ref({ open: false, memberId: null })
   const distributionModal = ref({ open: false, memberId: null, month: null })
@@ -125,6 +128,13 @@ export const usePlanner = defineStore('planner', () => {
     for (const a of state.value.activities) (map[a.laneId] ||= []).push(a)
     return map
   })
+
+  /** Roadmap dates. A parent spans its descendants; everyone else keeps the dates planning computed. */
+  const schedules = computed(() =>
+    Object.fromEntries(
+      state.value.activities.map((activity) => [activity.id, roadmapRange(activity, state.value.activities, results.value)]),
+    ),
+  )
 
   const editing = computed(() => state.value.activities.find((a) => a.id === editingId.value) || null)
 
@@ -346,6 +356,7 @@ export const usePlanner = defineStore('planner', () => {
     const activity = {
       id: uid(),
       laneId,
+      parentId: null,
       name: `Activity ${state.value.activities.length + 1}`,
       mode,
       start,
@@ -364,39 +375,95 @@ export const usePlanner = defineStore('planner', () => {
   function updateActivity(id, patch) {
     const a = getActivity(id)
     if (!a) return
-    Object.assign(a, patch)
-    if ('start' in patch || 'end' in patch || 'mode' in patch) normalizeDates(a)
+    const { laneId, parentId, ...rest } = patch
+    Object.assign(a, rest)
+    if ('start' in rest || 'end' in rest || 'mode' in rest) normalizeDates(a)
+    if ('parentId' in patch) setParent(id, parentId || null)
+    if (laneId) moveToProject(id, laneId)
   }
 
   function removeActivity(id) {
-    state.value.activities = state.value.activities.filter((a) => a.id !== id)
-    if (editingId.value === id) editingId.value = null
+    const ids = new Set(subtreeIds(state.value.activities, id))
+    state.value.activities = state.value.activities.filter((a) => !ids.has(a.id))
+    if (ids.has(editingId.value)) editingId.value = null
   }
 
-  /** Moves the start date, keeping the duration (fixed) and shifting assignment ranges by the same number of days. */
+  /** Shifts one activity's own dates. A fixed end keeps its length; assignment bounds move with it. */
+  function shiftDates(a, shift) {
+    if (!shift) return
+    if (a.mode === 'fixed') a.end = addDays(a.end, shift)
+    a.start = addDays(a.start, shift)
+    for (const x of a.assignments || []) {
+      if (x.from) x.from = cal.value.nextWorking(addDays(x.from, shift))
+      if (x.to) x.to = cal.value.prevWorking(addDays(x.to, shift))
+      if (x.from && x.to && x.to < x.from) x.to = x.from
+    }
+    normalizeDates(a)
+  }
+
+  /**
+   * Moves the start date, keeping the duration (fixed) and shifting assignment ranges by the same number of days.
+   * The same shift is applied to every descendant, so a parent drag moves the whole tree.
+   * A different project takes the tree with it and leaves the moved activity as a root there.
+   */
   function moveActivity(id, newStart, laneId) {
     const a = getActivity(id)
     if (!a || !newStart) return
     const shift = diffDays(a.start, newStart)
     if (shift) {
-      if (a.mode === 'fixed') a.end = addDays(a.end, shift)
-      a.start = newStart
-      for (const x of a.assignments || []) {
-        if (x.from) x.from = cal.value.nextWorking(addDays(x.from, shift))
-        if (x.to) x.to = cal.value.prevWorking(addDays(x.to, shift))
-        if (x.from && x.to && x.to < x.from) x.to = x.from
+      for (const activityId of subtreeIds(state.value.activities, id)) {
+        const activity = getActivity(activityId)
+        if (activity) shiftDates(activity, shift)
       }
-      normalizeDates(a)
     }
-    if (laneId) a.laneId = laneId
+    if (laneId && laneId !== a.laneId) moveToProject(id, laneId)
   }
 
   function resizeActivity(id, edge, date) {
     const a = getActivity(id)
-    if (!a) return
+    if (!a || descendantIds(state.value.activities, id).length) return
     if (edge === 'start') a.start = date <= a.end ? date : a.end
     else a.end = date >= a.start ? date : a.start
     normalizeDates(a)
+  }
+
+  /** A new activity under `parentId`, on the same project, starting where the parent's roadmap bar starts. */
+  function addChild(parentId) {
+    const parent = getActivity(parentId)
+    if (!parent) return null
+    const child = addActivity(parent.laneId, schedules.value[parent.id]?.start || parent.start, parent.mode)
+    child.parentId = parent.id
+    treeOpen.value[parent.id] = true
+    return child
+  }
+
+  /** Moves the activity and its descendants onto another project. The moved activity becomes a root there. */
+  function moveToProject(id, laneId) {
+    const activity = getActivity(id)
+    if (!activity || !laneId || activity.laneId === laneId) return
+    if (!state.value.swimlanes.some((lane) => lane.id === laneId)) return
+    const ids = new Set(subtreeIds(state.value.activities, id))
+    for (const item of state.value.activities) {
+      if (ids.has(item.id)) item.laneId = laneId
+    }
+    activity.parentId = null
+  }
+
+  /** Places an activity under another activity on the same project. A cycle or a cross-project parent is refused. */
+  function setParent(id, parentId) {
+    const activity = getActivity(id)
+    if (!activity || !acceptsParent(state.value.activities, id, parentId || null)) return false
+    activity.parentId = parentId || null
+    if (activity.parentId) treeOpen.value[activity.parentId] = true
+    return true
+  }
+
+  function isTreeOpen(id) {
+    return treeOpen.value[id] !== false
+  }
+
+  function toggleTree(id) {
+    treeOpen.value[id] = !isTreeOpen(id)
   }
 
   // Assignments: { id, memberId, share (part of 1 FTE), from, to }; a null bound follows the activity
@@ -699,13 +766,14 @@ export const usePlanner = defineStore('planner', () => {
       return
     }
     if (token !== loadId) return
-    if (response.data.version !== VERSION || !isValidState(response.data)) {
+    if (!isValidState(response.data) || !canOpenDocument(response.data)) {
       // Left untouched: no editor is shown for it, so nothing can save over it.
       unreadable.value = response
       loadStatus.value = 'unsupported'
       return
     }
 
+    const upgraded = response.data.version !== prepareDocument(response.data).version
     plan.value = {
       id: response.id,
       name: response.name,
@@ -713,9 +781,10 @@ export const usePlanner = defineStore('planner', () => {
       revision: response.revision,
       updated_at: response.updated_at,
     }
-    state.value = normalizeDocument(response.data)
+    state.value = prepareDocument(response.data)
     editingId.value = null
     expanded.value = {}
+    treeOpen.value = {}
     savedAt.value = response.updated_at ? new Date(response.updated_at) : null
     saveStatus.value = 'idle'
     saveError.value = null
@@ -723,6 +792,8 @@ export const usePlanner = defineStore('planner', () => {
     dirty = false
     loadStatus.value = 'ready'
     stopWatching = watch(state, markDirty, { deep: true })
+    // A version-4 plan is upgraded in memory. The usual save then writes version 5 back.
+    if (upgraded) markDirty()
   }
 
   /** Forgets the open plan. Whatever is still in flight is left to finish on its own. */
@@ -806,15 +877,17 @@ export const usePlanner = defineStore('planner', () => {
       throw new Error('This file is not a valid JSON file.')
     }
     if (!isValidState(parsed)) throw new Error('This file is not a Horizon roadmap export.')
-    if (parsed.version !== VERSION) throw new Error('This file was exported by another version of Horizon.')
-    state.value = normalizeDocument(parsed)
+    if (!canOpenDocument(parsed)) throw new Error('This file was exported by another version of Horizon.')
+    state.value = prepareDocument(parsed)
     editingId.value = null
+    treeOpen.value = {}
   }
 
   function reset() {
     state.value = defaultState()
     editingId.value = null
     expanded.value = {}
+    treeOpen.value = {}
   }
 
   return {
@@ -840,9 +913,12 @@ export const usePlanner = defineStore('planner', () => {
     load,
     allocByActivity,
     activitiesByLane,
+    schedules,
     editingId,
     editing,
     expanded,
+    isTreeOpen,
+    toggleTree,
     calendarModal,
     absenceModal,
     distributionModal,
@@ -873,9 +949,12 @@ export const usePlanner = defineStore('planner', () => {
     removeSwimlane,
     setSwimlaneOrder,
     addActivity,
+    addChild,
     updateActivity,
     removeActivity,
     moveActivity,
+    moveToProject,
+    setParent,
     resizeActivity,
     addAssignment,
     updateAssignment,

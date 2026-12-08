@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { endOfMonthISO, toISO } from '../calendar'
 import { makeCalendar } from '../workdays'
 import {
+  allocationEnd,
   applyMemberMonthShare,
   applyMemberSpanShare,
+  assignmentSpan,
   computeActivity,
   memberMonthPieces,
   memberMonthQuota,
@@ -40,6 +42,46 @@ function activity(overrides = {}) {
 }
 
 const shape = (assignments) => assignments.map(({ memberId, share, from, to }) => ({ memberId, share, from, to }))
+
+describe('allocation end', () => {
+  const ctx = context()
+
+  it('stops an open estimate and a range stored past the finish on the computed end', () => {
+    const open = activity({
+      mode: 'estimate',
+      start: '2026-01-05',
+      end: null,
+      estimate: { dev: 33 },
+      assignments: [{ id: 's1', memberId: 'm1', share: 1, from: null, to: null }],
+    })
+    const openResult = computeActivity(open, ctx)
+    expect(openResult.end).toBe('2026-01-12')
+    expect(assignmentSpan(open, open.assignments[0]).to).toBeNull()
+    expect(allocationEnd(open, openResult, null)).toBe('2026-01-12')
+    expect(open.assignments[0].to).toBeNull()
+
+    const past = activity({
+      mode: 'estimate',
+      start: '2026-01-05',
+      end: null,
+      estimate: { dev: 33 },
+      assignments: [{ id: 's1', memberId: 'm1', share: 1, from: null, to: '2026-06-30' }],
+    })
+    const pastResult = computeActivity(past, ctx)
+    expect(pastResult.end).toBe('2026-01-12')
+    expect(allocationEnd(past, pastResult, assignmentSpan(past, past.assignments[0]).to)).toBe('2026-01-12')
+    expect(past.assignments[0].to).toBe('2026-06-30')
+    expect(allocationEnd(past, pastResult, '2026-01-08')).toBe('2026-01-08')
+  })
+
+  it('keeps a fixed activity on its span end', () => {
+    const fixed = activity({
+      assignments: [{ id: 's1', memberId: 'm1', share: 1, from: null, to: '2026-03-31' }],
+    })
+    const spanTo = assignmentSpan(fixed, fixed.assignments[0]).to
+    expect(allocationEnd(fixed, { end: '2026-01-12' }, spanTo)).toBe('2026-03-31')
+  })
+})
 
 describe('member month quota', () => {
   const ctx = context()

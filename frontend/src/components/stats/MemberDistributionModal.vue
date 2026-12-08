@@ -51,20 +51,39 @@ function shareOn(act, memberId, iso) {
   return share
 }
 
-function inWindow(act, iso) {
+/** Last day that already books time. An estimate stops on the day its work is finished. */
+function bookingEnd(act) {
+  if (act.mode === 'fixed') return act.end && act.end >= act.start ? act.end : act.start
+  return planner.results[act.id]?.end || null
+}
+
+/** Last day the editor can still change. Unfinished estimates stay open so the remaining work can be allocated. */
+function editEnd(act) {
+  if (act.mode === 'fixed') return bookingEnd(act)
+  const result = planner.results[act.id]
+  if (!result || result.complete) return result?.end || null
+  return null
+}
+
+function within(act, iso, end) {
   if (iso < act.start) return false
-  if (act.mode === 'fixed') {
-    const end = act.end && act.end >= act.start ? act.end : act.start
-    if (iso > end) return false
-  }
+  if (end && iso > end) return false
   return true
+}
+
+function inWindow(act, iso) {
+  return within(act, iso, editEnd(act))
+}
+
+function booksOn(act, iso) {
+  return within(act, iso, bookingEnd(act))
 }
 
 function coversMonth(act, year, month) {
   const start = toISO(year, month, 1)
   const end = endOfMonthISO(year, month)
   if (act.start > end) return false
-  const actEnd = act.mode === 'fixed' ? (act.end && act.end >= act.start ? act.end : act.start) : null
+  const actEnd = editEnd(act)
   if (actEnd && actEnd < start) return false
   const from = act.start > start ? act.start : start
   const to = actEnd && actEnd < end ? actEnd : end
@@ -75,16 +94,13 @@ function coversMonth(act, year, month) {
   return false
 }
 
-function cellTitle(act, day, share, end) {
+function cellTitle(act, day, share) {
   const lines = []
   if (!day.working) lines.push('Not a working day')
   else if (day.absence === 'vacation') lines.push('Vacation — not a day to fill')
   else if (day.absence) lines.push('Illness — not a day to fill')
   if (!inWindow(act, day.iso)) lines.push('Outside this activity')
   else if (share > 0.005) lines.push(`${Math.round(share * 100)}% of 1 FTE`)
-  if (act.mode === 'estimate' && end && day.iso > end && inWindow(act, day.iso)) {
-    lines.push(`Not booked. The estimate is covered on ${formatDate(end)}`)
-  }
   if (day.working && !day.absence && inWindow(act, day.iso)) lines.push('Click, shift-click, or drag to set the quota')
   return lines.join('\n')
 }
@@ -217,9 +233,9 @@ const monthTables = computed(() => {
           endLabel: act.mode === 'estimate' ? `ends ${formatDate(end)}` : 'Fixed dates',
           cells: days.map((day) => {
             const inside = inWindow(act, day.iso)
-            const share = inside ? shareOn(act, person.id, day.iso) : 0
+            const share = booksOn(act, day.iso) ? shareOn(act, person.id, day.iso) : 0
             const selectable = day.working && !day.absence && inside
-            const booked = selectable && share > EPS && !(act.mode === 'estimate' && end && day.iso > end)
+            const booked = selectable && share > EPS
             return {
               iso: day.iso,
               share,
@@ -228,7 +244,7 @@ const monthTables = computed(() => {
               label: share > 0.005 ? String(Math.round(share * 100)) : '',
               tone: cellTone(day, booked),
               style: booked ? { background: withAlpha(laneColor, Math.min(0.85, 0.18 + share * 0.5)) } : undefined,
-              title: cellTitle(act, day, share, end),
+              title: cellTitle(act, day, share),
             }
           }),
         }
@@ -238,7 +254,7 @@ const monthTables = computed(() => {
       let share = 0
       if (day.working) {
         for (const act of planner.state.activities) {
-          if (inWindow(act, day.iso)) share += shareOn(act, person.id, day.iso)
+          if (booksOn(act, day.iso)) share += shareOn(act, person.id, day.iso)
         }
       }
       return { iso: day.iso, label: totalLabel(day, share), class: totalClass(day, share), share }

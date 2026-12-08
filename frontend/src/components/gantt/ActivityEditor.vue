@@ -1,24 +1,39 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { AlertTriangle, CalendarRange, CheckCircle2, Hourglass, Trash2, TrendingDown, X } from 'lucide-vue-next'
+import { AlertTriangle, CalendarRange, CheckCircle2, Hourglass, Plus, Trash2, TrendingDown, X } from 'lucide-vue-next'
 import { usePlanner } from '../../stores/planner'
 import { formatDate } from '../../lib/calendar'
-import { assignmentSpan, fmtHours, fmtNum, hasBurndown } from '../../lib/planning'
+import { descendantIds } from '../../lib/hierarchy'
+import { allocationEnd, assignmentSpan, fmtHours, fmtNum, hasBurndown } from '../../lib/planning'
 
 const planner = usePlanner()
 const act = computed(() => planner.editing)
 const result = computed(() => act.value && planner.results[act.value.id])
+const schedule = computed(() => (act.value ? planner.schedules[act.value.id] : null))
+const childCount = computed(() => (act.value ? descendantIds(planner.state.activities, act.value.id).length : 0))
+const parentChoices = computed(() => {
+  if (!act.value) return []
+  const blocked = new Set([act.value.id, ...descendantIds(planner.state.activities, act.value.id)])
+  return planner.state.activities.filter((item) => item.laneId === act.value.laneId && !blocked.has(item.id))
+})
 const dateNote = ref('')
+const quickMemberId = ref('')
 
 watch(
   () => act.value?.id,
   () => {
     dateNote.value = ''
+    quickMemberId.value = ''
   },
 )
 
 const pools = computed(() => planner.state.pools)
 const poolOf = (memberId) => pools.value.find((p) => p.id === planner.members[memberId]?.poolId)
+const memberGroups = computed(() =>
+  pools.value
+    .map((pool) => ({ id: pool.id, name: pool.name, members: pool.members }))
+    .filter((group) => group.members.length),
+)
 
 const pctLabel = (share) => `${fmtNum(share * 100, 0)}%`
 const periodLabel = (o) => (o.from === o.to ? formatDate(o.from) : `${formatDate(o.from)} – ${formatDate(o.to)}`)
@@ -32,16 +47,21 @@ const rows = computed(() => {
     .map((x) => {
       const member = planner.members[x.memberId]
       const span = assignmentSpan(act.value, x)
-      const until = span.to || r.end
+      const shownTo = allocationEnd(act.value, r, span.to)
+      const ineffective = Boolean(shownTo && span.from && shownTo < span.from)
       return {
         ...x,
         member,
         pool: poolOf(x.memberId),
         span,
+        shownTo,
+        ineffective,
         openEnd: !x.to && act.value.mode === 'estimate',
         hours: r.byAssignment[x.id] || 0,
         perDay: x.share * (member.hoursPerDay || 0),
-        over: planner.overloadsFor(x.memberId, { activityId: act.value.id, from: span.from, to: until }),
+        over: ineffective
+          ? []
+          : planner.overloadsFor(x.memberId, { activityId: act.value.id, from: span.from, to: shownTo || span.from }),
       }
     })
     .sort((a, b) => a.member.name.localeCompare(b.member.name) || (a.span.from < b.span.from ? -1 : 1))
@@ -69,7 +89,22 @@ function setDate(edge, value) {
 }
 
 function remove() {
-  if (confirm(`Delete "${act.value.name}"?`)) planner.removeActivity(act.value.id)
+  const extra = childCount.value
+    ? ` and its ${childCount.value} child ${childCount.value === 1 ? 'activity' : 'activities'}`
+    : ''
+  if (confirm(`Delete "${act.value.name}"${extra}?`)) planner.removeActivity(act.value.id)
+}
+
+function addChild() {
+  const child = planner.addChild(act.value.id)
+  if (child) planner.editingId = child.id
+}
+
+function quickAllocate() {
+  const memberId = quickMemberId.value
+  if (!act.value || !memberId) return
+  planner.assignEvenly(act.value.id, { memberIds: [memberId], share: 1 })
+  quickMemberId.value = ''
 }
 </script>
 
@@ -97,13 +132,27 @@ function remove() {
       <div class="flex-1 space-y-6 overflow-y-auto px-5 py-5 text-sm">
         <div class="grid grid-cols-2 gap-3">
           <label class="col-span-2 flex flex-col gap-1 text-xs text-zinc-500">
-            Swimlane
+            Project
             <select
               class="field"
+              aria-label="Project"
               :value="act.laneId"
-              @change="planner.updateActivity(act.id, { laneId: $event.target.value })"
+              @change="planner.moveToProject(act.id, $event.target.value)"
             >
               <option v-for="l in planner.state.swimlanes" :key="l.id" :value="l.id">{{ l.name }}</option>
+            </select>
+          </label>
+
+          <label class="col-span-2 flex flex-col gap-1 text-xs text-zinc-500">
+            Parent
+            <select
+              class="field"
+              aria-label="Parent"
+              :value="act.parentId || ''"
+              @change="planner.setParent(act.id, $event.target.value || null)"
+            >
+              <option value="">None</option>
+              <option v-for="item in parentChoices" :key="item.id" :value="item.id">{{ item.name }}</option>
             </select>
           </label>
 
@@ -119,27 +168,44 @@ function remove() {
             </button>
           </div>
 
-          <label class="flex flex-col gap-1 text-xs text-zinc-500">
-            Start date
-            <input class="field" type="date" :value="act.start" @change="setDate('start', $event.target.value)" />
-          </label>
-          <label v-if="act.mode === 'fixed'" class="flex flex-col gap-1 text-xs text-zinc-500">
-            End date (working day)
-            <input
-              class="field"
-              type="date"
-              :value="act.end"
-              :min="act.start"
-              @change="setDate('end', $event.target.value)"
-            />
-          </label>
-          <div v-else class="flex flex-col gap-1 text-xs text-zinc-500">
-            Completion (calculated)
-            <div class="py-1 text-sm" :class="result.complete ? 'text-emerald-300' : 'text-red-300'">
-              {{ result.complete ? formatDate(result.end) : 'Not enough resources' }}
+          <template v-if="schedule?.rolledUp">
+            <div class="flex flex-col gap-1 text-xs text-zinc-500" data-roadmap-dates>
+              Start
+              <div class="py-1 text-sm text-zinc-100">{{ formatDate(schedule.start) }}</div>
             </div>
-          </div>
-          <p v-if="dateNote" class="col-span-2 text-[11px] text-amber-300">{{ dateNote }}</p>
+            <div class="flex flex-col gap-1 text-xs text-zinc-500">
+              End
+              <div class="py-1 text-sm text-zinc-100">{{ formatDate(schedule.end) }}</div>
+            </div>
+            <p class="col-span-2 text-[11px] text-zinc-400">Roadmap dates follow child activities.</p>
+          </template>
+          <template v-else>
+            <label class="flex flex-col gap-1 text-xs text-zinc-500">
+              Start date
+              <input class="field" type="date" :value="act.start" @change="setDate('start', $event.target.value)" />
+            </label>
+            <label v-if="act.mode === 'fixed'" class="flex flex-col gap-1 text-xs text-zinc-500">
+              End date (working day)
+              <input
+                class="field"
+                type="date"
+                :value="act.end"
+                :min="act.start"
+                @change="setDate('end', $event.target.value)"
+              />
+            </label>
+            <div v-else class="flex flex-col gap-1 text-xs text-zinc-500">
+              Completion (calculated)
+              <div class="py-1 text-sm" :class="result.complete ? 'text-emerald-300' : 'text-red-300'">
+                {{ result.complete ? formatDate(result.end) : 'Not enough resources' }}
+              </div>
+            </div>
+            <p v-if="dateNote" class="col-span-2 text-[11px] text-amber-300">{{ dateNote }}</p>
+          </template>
+
+          <button type="button" class="btn col-span-2 justify-center" @click="addChild">
+            <Plus class="size-4" /> Add child activity
+          </button>
 
           <template v-if="act.mode === 'estimate'">
             <label v-for="pool in pools" :key="pool.id" class="flex flex-col gap-1 text-xs text-zinc-500">
@@ -195,7 +261,7 @@ function remove() {
           </button>
         </div>
 
-        <!-- Assignments, read only. People are leveled on the day grid. -->
+        <!-- Day quotas are leveled on the day grid. Quick allocation covers the whole activity at 100%. -->
         <div class="space-y-2">
           <div class="flex items-center gap-2">
             <span class="text-xs font-medium uppercase tracking-wider text-zinc-500">Assignments</span>
@@ -212,9 +278,12 @@ function remove() {
               <span class="w-14 text-right text-zinc-500">{{ fmtHours(row.hours) }} h</span>
             </div>
             <p class="pl-4 text-[11px] text-zinc-500">
-              {{ formatDate(row.span.from) }} –
-              <template v-if="row.openEnd">until done ({{ formatDate(result.end) }})</template>
-              <template v-else>{{ formatDate(row.span.to) }}</template>
+              <template v-if="row.ineffective">No hours in this range</template>
+              <template v-else>
+                {{ formatDate(row.span.from) }} –
+                <template v-if="row.openEnd">until done ({{ formatDate(result.end) }})</template>
+                <template v-else>{{ formatDate(row.shownTo) }}</template>
+              </template>
             </p>
             <div v-for="o in row.over" :key="o.from" class="flex items-start gap-1 pl-4 text-[11px] text-red-400">
               <AlertTriangle class="mt-0.5 size-3 shrink-0" />
@@ -225,6 +294,22 @@ function remove() {
             </div>
           </div>
           <p v-if="!rows.length" class="rounded-lg border border-zinc-800 px-3 py-3 text-xs text-zinc-500">Nobody is assigned yet.</p>
+          <form class="flex flex-wrap items-end gap-2" @submit.prevent="quickAllocate">
+            <label class="flex min-w-0 flex-1 flex-col gap-1 text-xs text-zinc-500">
+              {{ schedule?.rolledUp ? 'Quick allocation of this activity’s own dates' : 'Quick allocation' }}
+              <select v-model="quickMemberId" class="field" aria-label="Employee to allocate at 100%">
+                <option value="">Allocate an employee…</option>
+                <optgroup v-for="group in memberGroups" :key="group.id" :label="group.name">
+                  <option v-for="member in group.members" :key="member.id" :value="member.id">{{ member.name }}</option>
+                </optgroup>
+              </select>
+            </label>
+            <button class="btn" type="submit" :disabled="!quickMemberId" :class="!quickMemberId && 'opacity-50'">Allocate 100%</button>
+            <p v-if="schedule?.rolledUp" class="basis-full text-[11px] text-zinc-500">
+              Books {{ formatDate(act.start) }}<template v-if="act.mode === 'fixed'"> – {{ formatDate(act.end) }}</template><template v-else> onward</template>.
+              This is this activity’s own range, not the roadmap dates above.
+            </p>
+          </form>
         </div>
       </div>
 
