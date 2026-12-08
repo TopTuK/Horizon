@@ -51,24 +51,39 @@ function shareOn(act, memberId, iso) {
   return share
 }
 
-/** Last day the activity covers. An estimate stops on the day its work is finished. */
-function activityEnd(act) {
+/** Last day that already books time. An estimate stops on the day its work is finished. */
+function bookingEnd(act) {
   if (act.mode === 'fixed') return act.end && act.end >= act.start ? act.end : act.start
   return planner.results[act.id]?.end || null
 }
 
-function inWindow(act, iso) {
+/** Last day the editor can still change. Unfinished estimates stay open so the remaining work can be allocated. */
+function editEnd(act) {
+  if (act.mode === 'fixed') return bookingEnd(act)
+  const result = planner.results[act.id]
+  if (!result || result.complete) return result?.end || null
+  return null
+}
+
+function within(act, iso, end) {
   if (iso < act.start) return false
-  const end = activityEnd(act)
   if (end && iso > end) return false
   return true
+}
+
+function inWindow(act, iso) {
+  return within(act, iso, editEnd(act))
+}
+
+function booksOn(act, iso) {
+  return within(act, iso, bookingEnd(act))
 }
 
 function coversMonth(act, year, month) {
   const start = toISO(year, month, 1)
   const end = endOfMonthISO(year, month)
   if (act.start > end) return false
-  const actEnd = activityEnd(act)
+  const actEnd = editEnd(act)
   if (actEnd && actEnd < start) return false
   const from = act.start > start ? act.start : start
   const to = actEnd && actEnd < end ? actEnd : end
@@ -218,7 +233,7 @@ const monthTables = computed(() => {
           endLabel: act.mode === 'estimate' ? `ends ${formatDate(end)}` : 'Fixed dates',
           cells: days.map((day) => {
             const inside = inWindow(act, day.iso)
-            const share = inside ? shareOn(act, person.id, day.iso) : 0
+            const share = booksOn(act, day.iso) ? shareOn(act, person.id, day.iso) : 0
             const selectable = day.working && !day.absence && inside
             const booked = selectable && share > EPS
             return {
@@ -239,7 +254,7 @@ const monthTables = computed(() => {
       let share = 0
       if (day.working) {
         for (const act of planner.state.activities) {
-          if (inWindow(act, day.iso)) share += shareOn(act, person.id, day.iso)
+          if (booksOn(act, day.iso)) share += shareOn(act, person.id, day.iso)
         }
       }
       return { iso: day.iso, label: totalLabel(day, share), class: totalClass(day, share), share }

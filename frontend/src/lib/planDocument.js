@@ -91,12 +91,15 @@ function normalizeActivities(activities) {
     const seen = new Set()
     let cursor = activity
     while (cursor?.parentId) {
-      if (seen.has(cursor.id)) {
-        activity.parentId = null
+      if (seen.has(cursor.id)) break
+      seen.add(cursor.id)
+      const parent = byId.get(cursor.parentId)
+      if (!parent) break
+      if (seen.has(parent.id)) {
+        cursor.parentId = null
         break
       }
-      seen.add(cursor.id)
-      cursor = byId.get(cursor.parentId)
+      cursor = parent
     }
   }
   return list

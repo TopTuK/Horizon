@@ -133,16 +133,28 @@ function ganttHeader(doc, y, months) {
   return y + 16
 }
 
+const NAME_PAD = 2
+const INDENT_STEP = 8
+const MIN_NAME = 24
+const MAX_INDENT = NAME_W - MIN_NAME - NAME_PAD
+
 function nameIndent(row) {
   if (row.kind === 'project') return 12
-  return 2 + Math.min(row.depth || 0, 8) * 8
+  return Math.min(NAME_PAD + (row.depth || 0) * INDENT_STEP, MAX_INDENT)
+}
+
+function activityLabel(row) {
+  const depth = row.depth || 0
+  const name = row.name || ''
+  if (row.kind === 'project' || NAME_PAD + depth * INDENT_STEP <= MAX_INDENT) return name
+  return `${depth} · ${name}`
 }
 
 function nameLines(doc, row) {
   doc.setFont(FONT, row.kind === 'project' ? 'bold' : 'normal')
   doc.setFontSize(8)
-  const width = Math.max(24, NAME_W - (row.kind === 'project' ? 16 : nameIndent(row) + 2))
-  const lines = doc.splitTextToSize(row.name || '', width)
+  const width = Math.max(MIN_NAME, NAME_W - (row.kind === 'project' ? 16 : nameIndent(row) + NAME_PAD))
+  const lines = doc.splitTextToSize(activityLabel(row), width)
   return lines.length ? lines : ['']
 }
 

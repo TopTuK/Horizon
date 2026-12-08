@@ -57,27 +57,46 @@ function extentEnd(result) {
   return result.end || result.tailEnd || ''
 }
 
-/**
- * Dates drawn on the roadmap. A parent spans its descendants, including an estimate's
- * forecast tail. An activity with no descendants keeps its own start and end.
- */
-export function roadmapRange(activity, activities, results) {
-  const descendants = descendantIds(activities, activity.id)
-    .map((id) => results[id])
-    .filter((result) => result?.start && extentEnd(result))
-  if (!descendants.length) {
-    const own = results[activity.id]
-    if (!own?.start) return null
-    return { start: own.start, end: own.end || own.start, rolledUp: false }
-  }
-  let start = descendants[0].start
-  let end = extentEnd(descendants[0])
-  for (const result of descendants) {
-    if (result.start < start) start = result.start
-    const edge = extentEnd(result)
-    if (edge > end) end = edge
+function aggregateSpans(spans) {
+  let start = spans[0].start
+  let end = spans[0].end
+  for (const span of spans) {
+    if (span.start < start) start = span.start
+    if (span.end > end) end = span.end
   }
   return { start, end, rolledUp: true }
+}
+
+/**
+ * Dates a child contributes to its parent: the bar that child displays, with a leaf's
+ * forecast tail included so the parent covers work that is still unstaffed.
+ */
+function displayedSpan(activity, activities, results, seen) {
+  if (seen.has(activity.id)) return null
+  const next = new Set(seen).add(activity.id)
+  const children = []
+  for (const child of activities) {
+    if (child.parentId !== activity.id || child.id === activity.id) continue
+    const span = displayedSpan(child, activities, results, next)
+    if (span?.start && span.end) children.push(span)
+  }
+  if (children.length) return aggregateSpans(children)
+  const own = results[activity.id]
+  const end = extentEnd(own)
+  if (!own?.start || !end) return null
+  return { start: own.start, end, rolledUp: false }
+}
+
+/**
+ * Dates drawn on the roadmap. A parent spans the bars its children display, including an
+ * estimate's forecast tail. An activity with no descendants keeps its own start and end.
+ */
+export function roadmapRange(activity, activities, results) {
+  const span = displayedSpan(activity, activities, results, new Set())
+  if (!span) return null
+  if (span.rolledUp) return span
+  const own = results[activity.id]
+  return { start: own.start, end: own.end || own.start, rolledUp: false }
 }
 
 /** Span of a project's top-level activities, each of which already rolls up to its children. */

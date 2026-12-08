@@ -75,9 +75,10 @@ const dateLabel = computed(() => {
 const tooltip = computed(() => {
   const r = props.result
   const shown = props.schedule.rolledUp ? props.schedule : r
+  const range = `${formatDate(shown.start)} → ${formatDate(shown.end)}`
   const lines = [
     props.activity.name,
-    `${formatDate(shown.start)} → ${formatDate(shown.end)} (${r.workingDays} working of ${r.durationDays} days)`,
+    props.schedule.rolledUp ? range : `${range} (${r.workingDays} working of ${r.durationDays} days)`,
     hoursLabel.value,
   ]
   if (props.schedule.rolledUp) lines.push('Roadmap dates follow child activities')

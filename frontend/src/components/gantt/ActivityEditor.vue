@@ -48,16 +48,20 @@ const rows = computed(() => {
       const member = planner.members[x.memberId]
       const span = assignmentSpan(act.value, x)
       const shownTo = allocationEnd(act.value, r, span.to)
+      const ineffective = Boolean(shownTo && span.from && shownTo < span.from)
       return {
         ...x,
         member,
         pool: poolOf(x.memberId),
         span,
         shownTo,
+        ineffective,
         openEnd: !x.to && act.value.mode === 'estimate',
         hours: r.byAssignment[x.id] || 0,
         perDay: x.share * (member.hoursPerDay || 0),
-        over: planner.overloadsFor(x.memberId, { activityId: act.value.id, from: span.from, to: shownTo || span.from }),
+        over: ineffective
+          ? []
+          : planner.overloadsFor(x.memberId, { activityId: act.value.id, from: span.from, to: shownTo || span.from }),
       }
     })
     .sort((a, b) => a.member.name.localeCompare(b.member.name) || (a.span.from < b.span.from ? -1 : 1))
@@ -274,9 +278,12 @@ function quickAllocate() {
               <span class="w-14 text-right text-zinc-500">{{ fmtHours(row.hours) }} h</span>
             </div>
             <p class="pl-4 text-[11px] text-zinc-500">
-              {{ formatDate(row.span.from) }} –
-              <template v-if="row.openEnd">until done ({{ formatDate(result.end) }})</template>
-              <template v-else>{{ formatDate(row.shownTo) }}</template>
+              <template v-if="row.ineffective">No hours in this range</template>
+              <template v-else>
+                {{ formatDate(row.span.from) }} –
+                <template v-if="row.openEnd">until done ({{ formatDate(result.end) }})</template>
+                <template v-else>{{ formatDate(row.shownTo) }}</template>
+              </template>
             </p>
             <div v-for="o in row.over" :key="o.from" class="flex items-start gap-1 pl-4 text-[11px] text-red-400">
               <AlertTriangle class="mt-0.5 size-3 shrink-0" />
@@ -289,7 +296,7 @@ function quickAllocate() {
           <p v-if="!rows.length" class="rounded-lg border border-zinc-800 px-3 py-3 text-xs text-zinc-500">Nobody is assigned yet.</p>
           <form class="flex flex-wrap items-end gap-2" @submit.prevent="quickAllocate">
             <label class="flex min-w-0 flex-1 flex-col gap-1 text-xs text-zinc-500">
-              Quick allocation
+              {{ schedule?.rolledUp ? 'Quick allocation of this activity’s own dates' : 'Quick allocation' }}
               <select v-model="quickMemberId" class="field" aria-label="Employee to allocate at 100%">
                 <option value="">Allocate an employee…</option>
                 <optgroup v-for="group in memberGroups" :key="group.id" :label="group.name">
@@ -298,6 +305,10 @@ function quickAllocate() {
               </select>
             </label>
             <button class="btn" type="submit" :disabled="!quickMemberId" :class="!quickMemberId && 'opacity-50'">Allocate 100%</button>
+            <p v-if="schedule?.rolledUp" class="basis-full text-[11px] text-zinc-500">
+              Books {{ formatDate(act.start) }}<template v-if="act.mode === 'fixed'"> – {{ formatDate(act.end) }}</template><template v-else> onward</template>.
+              This is this activity’s own range, not the roadmap dates above.
+            </p>
           </form>
         </div>
       </div>

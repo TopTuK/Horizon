@@ -26,6 +26,29 @@ describe('roadmapRange', () => {
     })
   })
 
+  it('spans the bars children display, not an intermediate parent’s stored dates', () => {
+    const nested = [
+      { id: 'p', parentId: null },
+      { id: 'c', parentId: 'p' },
+      { id: 'g', parentId: 'c' },
+    ]
+    const scheduled = {
+      p: { start: '2026-01-01', end: '2026-01-04' },
+      c: { start: '2026-01-05', end: '2026-01-09' },
+      g: { start: '2026-03-02', end: '2026-03-20' },
+    }
+    expect(roadmapRange(nested[1], nested, scheduled)).toEqual({
+      start: '2026-03-02',
+      end: '2026-03-20',
+      rolledUp: true,
+    })
+    expect(roadmapRange(nested[0], nested, scheduled)).toEqual({
+      start: '2026-03-02',
+      end: '2026-03-20',
+      rolledUp: true,
+    })
+  })
+
   it('keeps an activity’s own dates when it has no children', () => {
     expect(roadmapRange(activities[3], activities, results)).toEqual({
       start: '2026-01-15',

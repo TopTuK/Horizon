@@ -46,6 +46,7 @@ describe('planDocument', () => {
         { id: 'self', laneId: 'l1', parentId: 'self' },
         { id: 'other', laneId: 'l1', parentId: 'away' },
         { id: 'away', laneId: 'l2', parentId: null },
+        { id: 'x', laneId: 'l1', parentId: 'loop-a' },
         { id: 'loop-a', laneId: 'l1', parentId: 'loop-b' },
         { id: 'loop-b', laneId: 'l1', parentId: 'loop-a' },
       ],
@@ -55,6 +56,7 @@ describe('planDocument', () => {
     expect(parentId.missing).toBeNull()
     expect(parentId.self).toBeNull()
     expect(parentId.other).toBeNull()
+    expect(parentId.x).toBe('loop-a')
     expect(parentId['loop-a'] === 'loop-b' && parentId['loop-b'] === 'loop-a').toBe(false)
   })
 
