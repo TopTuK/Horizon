@@ -16,6 +16,7 @@ vi.mock('../../lib/reportPdf', () => ({
 import { plansApi } from '../../services/api'
 import { downloadReportHtml } from '../../lib/reportHtml'
 import { downloadReportPdf } from '../../lib/reportPdf'
+import { addDays } from '../../lib/calendar'
 import { VERSION, defaultState } from '../../lib/planDocument'
 import { usePlanner } from '../planner'
 
@@ -81,6 +82,39 @@ describe('opening a plan', () => {
 
     expect(planner.loadStatus).toBe('missing')
     expect(planner.plan).toBeNull()
+  })
+
+  it('upgrades a version 4 plan and saves version 5', async () => {
+    vi.mocked(plansApi.get).mockResolvedValue(
+      serverPlan({
+        data: {
+          ...defaultState(),
+          version: 4,
+          activities: [{ id: 'a1', laneId: 'l1', name: 'Old', start: '2026-01-05', mode: 'fixed' }],
+        },
+      }),
+    )
+
+    await planner.openPlan('p1')
+    expect(planner.loadStatus).toBe('ready')
+    expect(planner.state.version).toBe(VERSION)
+    expect(planner.state.activities[0].parentId).toBeNull()
+
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY)
+
+    expect(plansApi.save).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(plansApi.save).mock.calls[0][1].version).toBe(VERSION)
+    expect(vi.mocked(plansApi.save).mock.calls[0][1].activities[0].parentId).toBeNull()
+  })
+
+  it('refuses a document older than version 4, and never saves over it', async () => {
+    vi.mocked(plansApi.get).mockResolvedValue(serverPlan({ data: { ...defaultState(), version: 3 } }))
+
+    await planner.openPlan('p1')
+    await vi.advanceTimersByTimeAsync(60000)
+
+    expect(planner.loadStatus).toBe('unsupported')
+    expect(plansApi.save).not.toHaveBeenCalled()
   })
 
   it('refuses a document of a version the editor cannot open, and never saves over it', async () => {
@@ -195,6 +229,14 @@ describe('saving', () => {
 
     expect(planner.state.activities[0].id).toBe('a9')
     expect(plansApi.save).toHaveBeenCalledTimes(1)
+  })
+
+  it('imports a version 4 file as version 5', async () => {
+    const exported = { ...defaultState(), version: 4, activities: [{ id: 'a9', name: 'Old', laneId: 'l1' }] }
+    await planner.importJson({ text: async () => JSON.stringify(exported) })
+
+    expect(planner.state.version).toBe(VERSION)
+    expect(planner.state.activities[0]).toMatchObject({ id: 'a9', parentId: null })
   })
 })
 
@@ -354,5 +396,74 @@ describe('reports', () => {
     expect(downloadReportPdf).toHaveBeenCalledTimes(1)
     expect(vi.mocked(downloadReportPdf).mock.calls[0][1]).toBe('horizon-roadmap-2026.pdf')
     expect(downloadReportHtml).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('activity hierarchy', () => {
+  it('adds a child on the same project and deletes the whole subtree', () => {
+    const lane = planner.addSwimlane('Platform')
+    const parent = planner.addActivity(lane.id, '2026-01-05', 'fixed')
+    const child = planner.addChild(parent.id)
+    const grandchild = planner.addChild(child.id)
+
+    expect(child.parentId).toBe(parent.id)
+    expect(child.laneId).toBe(lane.id)
+    expect(grandchild.parentId).toBe(child.id)
+    expect(planner.schedules[parent.id].rolledUp).toBe(true)
+
+    planner.removeActivity(parent.id)
+
+    expect(planner.state.activities.map((activity) => activity.id)).toEqual([])
+  })
+
+  it('moves an activity and its children onto another project, and refuses a cycle', () => {
+    const source = planner.addSwimlane('Source')
+    const dest = planner.addSwimlane('Destination')
+    const parent = planner.addActivity(source.id, '2026-01-05', 'fixed')
+    const child = planner.addChild(parent.id)
+    const grandchild = planner.addChild(child.id)
+    const other = planner.addActivity(source.id, '2026-02-02', 'fixed')
+
+    expect(planner.setParent(parent.id, child.id)).toBe(false)
+    expect(parent.parentId).toBeNull()
+    planner.setParent(other.id, parent.id)
+    expect(other.parentId).toBe(parent.id)
+
+    planner.moveToProject(child.id, dest.id)
+
+    expect(parent.laneId).toBe(source.id)
+    expect(child.laneId).toBe(dest.id)
+    expect(child.parentId).toBeNull()
+    expect(grandchild.laneId).toBe(dest.id)
+    expect(grandchild.parentId).toBe(child.id)
+    expect(other.laneId).toBe(source.id)
+  })
+
+  it('shifts a parent and its children by the same number of days', () => {
+    const lane = planner.addSwimlane('Platform')
+    const parent = planner.addActivity(lane.id, '2026-01-05', 'fixed')
+    const child = planner.addChild(parent.id)
+    expect(parent.start).toBe('2026-01-05')
+    expect(child.start).toBe('2026-01-05')
+
+    planner.moveActivity(parent.id, addDays(parent.start, 7))
+
+    expect(parent.start).toBe('2026-01-12')
+    expect(child.start).toBe('2026-01-12')
+  })
+
+  it('rolls a parent up to the earliest child start and the latest child end', () => {
+    const lane = planner.addSwimlane('Platform')
+    const parent = planner.addActivity(lane.id, '2026-01-05', 'fixed')
+    planner.resizeActivity(parent.id, 'end', '2026-01-09')
+    const child = planner.addChild(parent.id)
+    planner.updateActivity(child.id, { start: '2026-03-02', end: '2026-03-20' })
+    const later = planner.addChild(parent.id)
+    planner.updateActivity(later.id, { start: '2026-02-02', end: '2026-02-06' })
+
+    expect(planner.schedules[parent.id]).toMatchObject({ start: '2026-02-02', end: '2026-03-20', rolledUp: true })
+    expect(planner.schedules[child.id].rolledUp).toBe(false)
+    planner.resizeActivity(parent.id, 'end', '2026-06-30')
+    expect(parent.end).toBe('2026-01-09')
   })
 })

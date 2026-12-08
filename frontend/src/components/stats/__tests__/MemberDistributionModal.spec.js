@@ -179,6 +179,33 @@ describe('member distribution modal', () => {
     expect(february.text()).not.toContain('Study')
   })
 
+  it('keeps later days selectable when an estimate is not finished', async () => {
+    const pinia = createPinia()
+    const planner = usePlanner(pinia)
+    const person = planner.state.pools[0].members[0]
+    const lane = planner.addSwimlane('Platform')
+    const estimate = planner.addActivity(lane.id, '2026-01-05', 'estimate')
+    planner.updateActivity(estimate.id, { name: 'Study', estimate: { dev: 200, test: 0 } })
+    planner.updateAssignment(estimate.id, estimate.assignments[0].id, { to: '2026-01-09' })
+    expect(planner.results[estimate.id].complete).toBe(false)
+    expect(planner.results[estimate.id].end).toBe('2026-01-09')
+    planner.openDistribution(person.id)
+    mountModal(pinia)
+    await flushPromises()
+
+    const finish = wrapper.get(`[data-activity="${estimate.id}"][data-day="2026-01-09"]`)
+    expect(finish.text()).toBe('100')
+    const later = wrapper.get(`[data-activity="${estimate.id}"][data-day="2026-01-12"]`)
+    expect(later.text()).toBe('')
+    expect(later.element.tagName).toBe('BUTTON')
+    expect(wrapper.get('[data-total="2026-01-12"]').text()).toBe('0')
+
+    await wrapper.get('[data-month="1"] button').trigger('click')
+    await flushPromises()
+    const february = wrapper.get('[aria-label="Add an activity in Feb"]')
+    expect(february.text()).toContain('Study')
+  })
+
   it('shows an estimate end and moves it when the quota changes', async () => {
     const { pinia, planner, person } = setup()
     const estimate = planner.addActivity(planner.state.swimlanes[0].id, '2026-01-05', 'estimate')

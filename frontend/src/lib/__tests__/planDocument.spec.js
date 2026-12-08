@@ -5,6 +5,7 @@ import {
   defaultState,
   discardBrowserPlan,
   hasWork,
+  migrateDocument,
   normalizeDocument,
   readBrowserPlan,
 } from '../planDocument'
@@ -27,10 +28,36 @@ describe('planDocument', () => {
 
     expect(document.businessDays).toBeUndefined()
     expect(document.dayOverrides).toEqual({})
-    expect(document.activities).toEqual([{ id: 'a1', assignments: [] }])
+    expect(document.activities).toEqual([{ id: 'a1', assignments: [], parentId: null }])
     expect(normalizeDocument({ activities: [{ id: 'a1', assignments: [{ id: 'x' }] }] }).activities).toEqual([
-      { id: 'a1', assignments: [{ id: 'x' }] },
+      { id: 'a1', assignments: [{ id: 'x' }], parentId: null },
     ])
+  })
+
+  it('keeps a parent on the same project and drops one that cannot be', () => {
+    const document = normalizeDocument({
+      version: VERSION,
+      pools: [],
+      swimlanes: [],
+      activities: [
+        { id: 'parent', laneId: 'l1', parentId: null },
+        { id: 'child', laneId: 'l1', parentId: 'parent' },
+        { id: 'missing', laneId: 'l1', parentId: 'gone' },
+        { id: 'self', laneId: 'l1', parentId: 'self' },
+        { id: 'other', laneId: 'l1', parentId: 'away' },
+        { id: 'away', laneId: 'l2', parentId: null },
+        { id: 'x', laneId: 'l1', parentId: 'loop-a' },
+        { id: 'loop-a', laneId: 'l1', parentId: 'loop-b' },
+        { id: 'loop-b', laneId: 'l1', parentId: 'loop-a' },
+      ],
+    })
+    const parentId = Object.fromEntries(document.activities.map((activity) => [activity.id, activity.parentId]))
+    expect(parentId.child).toBe('parent')
+    expect(parentId.missing).toBeNull()
+    expect(parentId.self).toBeNull()
+    expect(parentId.other).toBeNull()
+    expect(parentId.x).toBe('loop-a')
+    expect(parentId['loop-a'] === 'loop-b' && parentId['loop-b'] === 'loop-a').toBe(false)
   })
 
   it('a new plan holds no work, and any entered change does', () => {
@@ -84,8 +111,20 @@ describe('planDocument', () => {
     stored('{not json')
     expect(readBrowserPlan()).toBeNull()
 
-    stored({ version: VERSION - 1, pools: [], swimlanes: [], activities: [] })
+    stored({ version: 3, pools: [], swimlanes: [], activities: [] })
     expect(readBrowserPlan()).toBeNull()
+
+    stored({
+      version: 4,
+      pools: [],
+      swimlanes: [{ id: 'l1', name: 'KNIS' }],
+      activities: [{ id: 'a1', name: 'Integration', laneId: 'l1' }],
+    })
+    expect(readBrowserPlan()).toMatchObject({
+      version: 5,
+      activities: [{ id: 'a1', name: 'Integration', laneId: 'l1', parentId: null }],
+    })
+    expect(migrateDocument({ version: VERSION, activities: [{ id: 'a1' }] }).activities).toEqual([{ id: 'a1' }])
 
     stored({ pools: 'no' })
     expect(readBrowserPlan()).toBeNull()

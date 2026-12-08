@@ -2,7 +2,7 @@
 import { usePlanner } from '../../stores/planner'
 import { MONTH_W } from '../../lib/calendar'
 import { fmtHours, fmtNum } from '../../lib/planning'
-import { LABEL_W } from './layout'
+import { DATE_W, LABEL_W, NAME_W } from './layout'
 
 const planner = usePlanner()
 
@@ -15,13 +15,14 @@ function title(cell) {
 <template>
   <div class="border-t border-zinc-700 bg-zinc-900/80">
     <div v-for="pool in planner.state.pools" :key="pool.id" class="flex border-b border-zinc-800/60 last:border-b-0">
-      <div
-        class="sticky left-0 z-10 flex shrink-0 items-center gap-2 border-r border-zinc-800 bg-zinc-900 px-4 py-2 text-xs"
-        :style="{ width: LABEL_W + 'px' }"
-      >
-        <span class="size-2 shrink-0 rounded-full" :style="{ background: pool.color }" />
-        <span class="truncate text-zinc-300">{{ pool.name }} load</span>
-        <span class="ml-auto shrink-0 text-zinc-500">people / pool</span>
+      <div class="sticky left-0 z-10 flex shrink-0 border-r border-zinc-800 bg-zinc-900" :style="{ width: LABEL_W + 'px' }">
+        <div class="flex min-w-0 items-center gap-2 px-4 py-2 text-xs" :style="{ width: NAME_W + 'px' }">
+          <span class="size-2 shrink-0 rounded-full" :style="{ background: pool.color }" />
+          <span class="truncate text-zinc-300">{{ pool.name }} load</span>
+          <span class="ml-auto shrink-0 text-zinc-500">people / pool</span>
+        </div>
+        <div class="shrink-0 border-l border-zinc-800/80" :style="{ width: DATE_W + 'px' }" />
+        <div class="shrink-0 border-l border-zinc-800/80" :style="{ width: DATE_W + 'px' }" />
       </div>
       <div
         v-for="row in planner.load"

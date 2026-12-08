@@ -22,7 +22,8 @@ const spans = computed(() =>
       const s = assignmentSpan(props.activity, x)
       const to = allocationEnd(props.activity, props.result, s.to)
       return { ...x, from: s.from, to, openEnd: !x.to && props.activity.mode === 'estimate' }
-    }),
+    })
+    .filter((x) => !x.to || x.to >= x.from),
 )
 
 const periodLabel = (o) => (o.from === o.to ? formatDate(o.from) : `${formatDate(o.from)} – ${formatDate(o.to)}`)

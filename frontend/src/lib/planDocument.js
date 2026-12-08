@@ -2,7 +2,10 @@ import { YEARS } from './calendar'
 import { uid } from './planning'
 
 /** Format version of the plan document. Bump it only for a change an older document cannot express. */
-export const VERSION = 4
+export const VERSION = 5
+
+/** Oldest document the editor can still open. Anything older is left untouched. */
+export const MIN_VERSION = 4
 
 /** Where plans were kept before accounts existed. The landing page offers to import it once. */
 export const BROWSER_PLAN_KEY = 'horizon-state'
@@ -38,12 +41,68 @@ export function isValidState(s) {
   return s && typeof s === 'object' && Array.isArray(s.pools) && Array.isArray(s.swimlanes) && Array.isArray(s.activities)
 }
 
+/** A document this version of the editor can open, including one it still has to upgrade. */
+export function canOpenDocument(data) {
+  return !!data && Number.isInteger(data.version) && data.version >= MIN_VERSION && data.version <= VERSION
+}
+
+/**
+ * Walks a version-4 document to the current shape. A version-4 activity has no parent,
+ * so each one becomes a root. A current document is returned as it was stored.
+ */
+export function migrateDocument(data) {
+  if (!data || data.version !== 4) return data
+  return {
+    ...data,
+    version: 5,
+    activities: (data.activities || []).map((activity) => ({
+      ...activity,
+      parentId: activity.parentId ?? null,
+    })),
+  }
+}
+
 function normalizeMember(member) {
   return { ...member, absences: Array.isArray(member.absences) ? member.absences : [] }
 }
 
 function normalizePool(pool) {
   return { ...pool, members: (pool.members || []).map(normalizeMember) }
+}
+
+function linkedParent(activity, byId) {
+  const parentId = activity.parentId || null
+  if (!parentId || parentId === activity.id) return null
+  const parent = byId.get(parentId)
+  if (!parent || parent.laneId !== activity.laneId) return null
+  return parentId
+}
+
+/** Assignments always exist, and a parent that is missing, itself, on another project, or in a cycle becomes a root. */
+function normalizeActivities(activities) {
+  const list = (activities || []).map((activity) => ({
+    ...activity,
+    assignments: Array.isArray(activity.assignments) ? activity.assignments : [],
+    parentId: activity.parentId ?? null,
+  }))
+  const byId = new Map(list.filter((activity) => activity.id).map((activity) => [activity.id, activity]))
+  for (const activity of list) activity.parentId = linkedParent(activity, byId)
+  for (const activity of list) {
+    const seen = new Set()
+    let cursor = activity
+    while (cursor?.parentId) {
+      if (seen.has(cursor.id)) break
+      seen.add(cursor.id)
+      const parent = byId.get(cursor.parentId)
+      if (!parent) break
+      if (seen.has(parent.id)) {
+        cursor.parentId = null
+        break
+      }
+      cursor = parent
+    }
+  }
+  return list
 }
 
 /** A stored document as the editor expects it: defaults for anything missing, an assignments array on every activity. */
@@ -53,10 +112,15 @@ export function normalizeDocument(data) {
     ...base,
     ...data,
     pools: (data.pools ?? base.pools).map(normalizePool),
-    activities: (data.activities || []).map((a) => ({ ...a, assignments: a.assignments || [] })),
+    activities: normalizeActivities(data.activities),
   }
   delete document.businessDays
   return document
+}
+
+/** Upgrade an older document, then fill in anything the editor assumes is present. */
+export function prepareDocument(data) {
+  return normalizeDocument(migrateDocument(data))
 }
 
 function isUntouchedPool(pool) {
@@ -91,8 +155,8 @@ export function readBrowserPlan(storage = localStorage) {
     const raw = storage.getItem(BROWSER_PLAN_KEY)
     if (!raw) return null
     const plan = JSON.parse(raw)
-    if (!isValidState(plan) || plan.version !== VERSION || !hasWork(plan)) return null
-    return plan
+    if (!isValidState(plan) || !canOpenDocument(plan) || !hasWork(plan)) return null
+    return migrateDocument(plan)
   } catch {
     return null
   }

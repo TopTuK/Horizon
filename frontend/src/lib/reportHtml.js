@@ -116,7 +116,8 @@ function ganttSection(report) {
     const bar = row.bar
       ? `<div class="bar" style="left:${(row.bar.left * 100).toFixed(4)}%;width:${(row.bar.width * 100).toFixed(4)}%;background:${safeColor(row.color)}">${row.bar.clippedLeft ? '<i class="clip clip-l"></i>' : ''}${row.bar.clippedRight ? '<i class="clip clip-r"></i>' : ''}</div>`
       : ''
-    return `<tr>${td(row.name)}${td(row.startLabel, 'date')}${td(row.endLabel, 'date')}<td class="when"><div class="track">${bar}</div></td></tr>`
+    const pad = row.depth ? ` style="padding-left:${6 + row.depth * 14}px"` : ''
+    return `<tr><td${pad}>${esc(row.name)}</td>${td(row.startLabel, 'date')}${td(row.endLabel, 'date')}<td class="when"><div class="track">${bar}</div></td></tr>`
   })
   const body = rows.length ? rows.join('') : `<tr>${note('No activities.', 4).join('')}</tr>`
   return `<h2>Gantt</h2>
