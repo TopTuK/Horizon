@@ -51,12 +51,16 @@ function shareOn(act, memberId, iso) {
   return share
 }
 
+/** Last day the activity covers. An estimate stops on the day its work is finished. */
+function activityEnd(act) {
+  if (act.mode === 'fixed') return act.end && act.end >= act.start ? act.end : act.start
+  return planner.results[act.id]?.end || null
+}
+
 function inWindow(act, iso) {
   if (iso < act.start) return false
-  if (act.mode === 'fixed') {
-    const end = act.end && act.end >= act.start ? act.end : act.start
-    if (iso > end) return false
-  }
+  const end = activityEnd(act)
+  if (end && iso > end) return false
   return true
 }
 
@@ -64,7 +68,7 @@ function coversMonth(act, year, month) {
   const start = toISO(year, month, 1)
   const end = endOfMonthISO(year, month)
   if (act.start > end) return false
-  const actEnd = act.mode === 'fixed' ? (act.end && act.end >= act.start ? act.end : act.start) : null
+  const actEnd = activityEnd(act)
   if (actEnd && actEnd < start) return false
   const from = act.start > start ? act.start : start
   const to = actEnd && actEnd < end ? actEnd : end
@@ -75,16 +79,13 @@ function coversMonth(act, year, month) {
   return false
 }
 
-function cellTitle(act, day, share, end) {
+function cellTitle(act, day, share) {
   const lines = []
   if (!day.working) lines.push('Not a working day')
   else if (day.absence === 'vacation') lines.push('Vacation — not a day to fill')
   else if (day.absence) lines.push('Illness — not a day to fill')
   if (!inWindow(act, day.iso)) lines.push('Outside this activity')
   else if (share > 0.005) lines.push(`${Math.round(share * 100)}% of 1 FTE`)
-  if (act.mode === 'estimate' && end && day.iso > end && inWindow(act, day.iso)) {
-    lines.push(`Not booked. The estimate is covered on ${formatDate(end)}`)
-  }
   if (day.working && !day.absence && inWindow(act, day.iso)) lines.push('Click, shift-click, or drag to set the quota')
   return lines.join('\n')
 }
@@ -219,7 +220,7 @@ const monthTables = computed(() => {
             const inside = inWindow(act, day.iso)
             const share = inside ? shareOn(act, person.id, day.iso) : 0
             const selectable = day.working && !day.absence && inside
-            const booked = selectable && share > EPS && !(act.mode === 'estimate' && end && day.iso > end)
+            const booked = selectable && share > EPS
             return {
               iso: day.iso,
               share,
@@ -228,7 +229,7 @@ const monthTables = computed(() => {
               label: share > 0.005 ? String(Math.round(share * 100)) : '',
               tone: cellTone(day, booked),
               style: booked ? { background: withAlpha(laneColor, Math.min(0.85, 0.18 + share * 0.5)) } : undefined,
-              title: cellTitle(act, day, share, end),
+              title: cellTitle(act, day, share),
             }
           }),
         }

@@ -91,6 +91,20 @@ export function assignmentSpan(act, a) {
   return { from, to }
 }
 
+/**
+ * Last day this assignment allocates. A fixed activity keeps its span end, already clipped to the
+ * activity. An estimated activity stops on the computed finish: the earlier of the span end and
+ * `result.end`. An open end (`spanTo` null) stops on that finish. The stored range is left as it is,
+ * so a later finish can still follow the same assignment.
+ */
+export function allocationEnd(act, result, spanTo) {
+  if (act.mode !== 'estimate') return spanTo
+  const end = result?.end
+  if (!end) return spanTo
+  if (!spanTo || spanTo > end) return end
+  return spanTo
+}
+
 /** Valid assignments of an activity with member data attached. */
 function resolveAssignments(act, ctx) {
   const out = []

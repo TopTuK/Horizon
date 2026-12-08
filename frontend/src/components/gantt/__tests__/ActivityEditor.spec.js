@@ -17,7 +17,7 @@ afterEach(() => {
 })
 
 describe('activity editor', () => {
-  it('shows who is assigned and does not offer a way to change it', async () => {
+  it('shows who is assigned and offers only a 100% quick allocation', async () => {
     const pinia = createPinia()
     const planner = usePlanner(pinia)
     const person = planner.state.pools[0].members[0]
@@ -32,11 +32,59 @@ describe('activity editor', () => {
     expect(wrapper.get('input').element.value).toBe('Study')
     expect(wrapper.text()).toContain(person.name)
     expect(wrapper.text()).toContain('until done')
-    expect(wrapper.text()).not.toContain('Quick allocation')
+    expect(wrapper.text()).toContain('Quick allocation')
     expect(wrapper.text()).not.toContain('Released people')
     expect(wrapper.text()).not.toContain('Assign person')
     expect(wrapper.text()).not.toContain('Assign until done')
     expect(wrapper.text()).not.toContain('Assign whole range')
     expect(wrapper.findAll('input[type="number"]')).toHaveLength(planner.state.pools.length)
+  })
+
+  it('quick-allocates the chosen employee at 100% for the whole activity', async () => {
+    const pinia = createPinia()
+    const planner = usePlanner(pinia)
+    const kept = planner.state.pools[0].members[0]
+    const person = planner.state.pools[0].members[1]
+    const lane = planner.addSwimlane('Platform')
+    const activity = planner.addActivity(lane.id, '2026-01-05', 'estimate')
+    planner.addAssignment(activity.id, { memberId: person.id, share: 0.5, from: '2026-01-12', to: '2026-01-16' })
+    planner.editingId = activity.id
+
+    wrapper = mount(ActivityEditor, { global: { plugins: [pinia] }, attachTo: document.body })
+    await flushPromises()
+
+    const select = wrapper.get('[aria-label="Employee to allocate at 100%"]')
+    expect(select.text()).toContain(person.name)
+    expect(select.findAll('optgroup').map((group) => group.attributes('label'))).toEqual(['Developer Pool', 'Testing Pool'])
+    await select.setValue(person.id)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    const assignments = planner.getActivity(activity.id).assignments
+    expect(assignments.filter((a) => a.memberId === person.id)).toEqual([
+      expect.objectContaining({ memberId: person.id, share: 1, from: null, to: null }),
+    ])
+    expect(assignments.filter((a) => a.memberId === kept.id)).toHaveLength(1)
+    expect(select.element.value).toBe('')
+  })
+
+  it('shows a range stored past an estimate finish as ending on that finish', async () => {
+    const pinia = createPinia()
+    const planner = usePlanner(pinia)
+    const person = planner.state.pools[0].members[0]
+    const lane = planner.addSwimlane('Platform')
+    const activity = planner.addActivity(lane.id, '2026-01-05', 'estimate')
+    planner.updateActivity(activity.id, { estimate: { dev: 33, test: 0 } })
+    planner.updateAssignment(activity.id, activity.assignments[0].id, { to: '2026-06-30' })
+    planner.editingId = activity.id
+
+    wrapper = mount(ActivityEditor, { global: { plugins: [pinia] }, attachTo: document.body })
+    await flushPromises()
+
+    expect(planner.results[activity.id].end).toBe('2026-01-12')
+    expect(wrapper.text()).toContain(person.name)
+    expect(wrapper.text()).toContain('12 Jan 2026')
+    expect(wrapper.text()).not.toContain('30 Jun 2026')
+    expect(wrapper.text()).not.toContain('until done')
   })
 })

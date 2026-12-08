@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { usePlanner } from '../../stores/planner'
 import { MONTH_W, endOfMonthISO, formatDate, monthKey, toISO } from '../../lib/calendar'
 import { dragPayload, endDrag, readDrop, startDrag } from '../../lib/dnd'
-import { assignmentSpan, fmtHours, fmtNum, initials } from '../../lib/planning'
+import { allocationEnd, assignmentSpan, fmtHours, fmtNum, initials } from '../../lib/planning'
 import { LABEL_W } from './layout'
 import { isMonthEditable } from './editable'
 
@@ -20,7 +20,7 @@ const spans = computed(() =>
     .filter((x) => planner.members[x.memberId])
     .map((x) => {
       const s = assignmentSpan(props.activity, x)
-      const to = s.to || (props.result.end >= s.from ? props.result.end : s.from)
+      const to = allocationEnd(props.activity, props.result, s.to)
       return { ...x, from: s.from, to, openEnd: !x.to && props.activity.mode === 'estimate' }
     }),
 )

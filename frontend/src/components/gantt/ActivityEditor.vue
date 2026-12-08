@@ -3,22 +3,29 @@ import { computed, ref, watch } from 'vue'
 import { AlertTriangle, CalendarRange, CheckCircle2, Hourglass, Trash2, TrendingDown, X } from 'lucide-vue-next'
 import { usePlanner } from '../../stores/planner'
 import { formatDate } from '../../lib/calendar'
-import { assignmentSpan, fmtHours, fmtNum, hasBurndown } from '../../lib/planning'
+import { allocationEnd, assignmentSpan, fmtHours, fmtNum, hasBurndown } from '../../lib/planning'
 
 const planner = usePlanner()
 const act = computed(() => planner.editing)
 const result = computed(() => act.value && planner.results[act.value.id])
 const dateNote = ref('')
+const quickMemberId = ref('')
 
 watch(
   () => act.value?.id,
   () => {
     dateNote.value = ''
+    quickMemberId.value = ''
   },
 )
 
 const pools = computed(() => planner.state.pools)
 const poolOf = (memberId) => pools.value.find((p) => p.id === planner.members[memberId]?.poolId)
+const memberGroups = computed(() =>
+  pools.value
+    .map((pool) => ({ id: pool.id, name: pool.name, members: pool.members }))
+    .filter((group) => group.members.length),
+)
 
 const pctLabel = (share) => `${fmtNum(share * 100, 0)}%`
 const periodLabel = (o) => (o.from === o.to ? formatDate(o.from) : `${formatDate(o.from)} – ${formatDate(o.to)}`)
@@ -32,16 +39,17 @@ const rows = computed(() => {
     .map((x) => {
       const member = planner.members[x.memberId]
       const span = assignmentSpan(act.value, x)
-      const until = span.to || r.end
+      const shownTo = allocationEnd(act.value, r, span.to)
       return {
         ...x,
         member,
         pool: poolOf(x.memberId),
         span,
+        shownTo,
         openEnd: !x.to && act.value.mode === 'estimate',
         hours: r.byAssignment[x.id] || 0,
         perDay: x.share * (member.hoursPerDay || 0),
-        over: planner.overloadsFor(x.memberId, { activityId: act.value.id, from: span.from, to: until }),
+        over: planner.overloadsFor(x.memberId, { activityId: act.value.id, from: span.from, to: shownTo || span.from }),
       }
     })
     .sort((a, b) => a.member.name.localeCompare(b.member.name) || (a.span.from < b.span.from ? -1 : 1))
@@ -70,6 +78,13 @@ function setDate(edge, value) {
 
 function remove() {
   if (confirm(`Delete "${act.value.name}"?`)) planner.removeActivity(act.value.id)
+}
+
+function quickAllocate() {
+  const memberId = quickMemberId.value
+  if (!act.value || !memberId) return
+  planner.assignEvenly(act.value.id, { memberIds: [memberId], share: 1 })
+  quickMemberId.value = ''
 }
 </script>
 
@@ -195,7 +210,7 @@ function remove() {
           </button>
         </div>
 
-        <!-- Assignments, read only. People are leveled on the day grid. -->
+        <!-- Day quotas are leveled on the day grid. Quick allocation covers the whole activity at 100%. -->
         <div class="space-y-2">
           <div class="flex items-center gap-2">
             <span class="text-xs font-medium uppercase tracking-wider text-zinc-500">Assignments</span>
@@ -214,7 +229,7 @@ function remove() {
             <p class="pl-4 text-[11px] text-zinc-500">
               {{ formatDate(row.span.from) }} –
               <template v-if="row.openEnd">until done ({{ formatDate(result.end) }})</template>
-              <template v-else>{{ formatDate(row.span.to) }}</template>
+              <template v-else>{{ formatDate(row.shownTo) }}</template>
             </p>
             <div v-for="o in row.over" :key="o.from" class="flex items-start gap-1 pl-4 text-[11px] text-red-400">
               <AlertTriangle class="mt-0.5 size-3 shrink-0" />
@@ -225,6 +240,18 @@ function remove() {
             </div>
           </div>
           <p v-if="!rows.length" class="rounded-lg border border-zinc-800 px-3 py-3 text-xs text-zinc-500">Nobody is assigned yet.</p>
+          <form class="flex flex-wrap items-end gap-2" @submit.prevent="quickAllocate">
+            <label class="flex min-w-0 flex-1 flex-col gap-1 text-xs text-zinc-500">
+              Quick allocation
+              <select v-model="quickMemberId" class="field" aria-label="Employee to allocate at 100%">
+                <option value="">Allocate an employee…</option>
+                <optgroup v-for="group in memberGroups" :key="group.id" :label="group.name">
+                  <option v-for="member in group.members" :key="member.id" :value="member.id">{{ member.name }}</option>
+                </optgroup>
+              </select>
+            </label>
+            <button class="btn" type="submit" :disabled="!quickMemberId" :class="!quickMemberId && 'opacity-50'">Allocate 100%</button>
+          </form>
         </div>
       </div>
 
