@@ -24,6 +24,7 @@ describe('activity editor', () => {
     const lane = planner.addSwimlane('Platform')
     const activity = planner.addActivity(lane.id, '2026-01-05', 'estimate')
     planner.updateActivity(activity.id, { name: 'Study' })
+    planner.addAssignment(activity.id, { memberId: person.id, share: 1 })
     planner.editingId = activity.id
 
     wrapper = mount(ActivityEditor, { global: { plugins: [pinia] }, attachTo: document.body })
@@ -47,6 +48,7 @@ describe('activity editor', () => {
     const person = planner.state.pools[0].members[1]
     const lane = planner.addSwimlane('Platform')
     const activity = planner.addActivity(lane.id, '2026-01-05', 'estimate')
+    planner.addAssignment(activity.id, { memberId: kept.id, share: 1 })
     planner.addAssignment(activity.id, { memberId: person.id, share: 0.5, from: '2026-01-12', to: '2026-01-16' })
     planner.editingId = activity.id
 
@@ -119,7 +121,8 @@ describe('activity editor', () => {
     const lane = planner.addSwimlane('Platform')
     const activity = planner.addActivity(lane.id, '2026-01-05', 'estimate')
     planner.updateActivity(activity.id, { estimate: { dev: 33, test: 0 } })
-    planner.updateAssignment(activity.id, activity.assignments[0].id, { to: '2026-06-30' })
+    const assigned = planner.addAssignment(activity.id, { memberId: person.id, share: 1 })
+    planner.updateAssignment(activity.id, assigned.id, { to: '2026-06-30' })
     planner.editingId = activity.id
 
     wrapper = mount(ActivityEditor, { global: { plugins: [pinia] }, attachTo: document.body })
@@ -135,10 +138,12 @@ describe('activity editor', () => {
   it('does not show a reversed range when an assignment starts after the estimate finishes', async () => {
     const pinia = createPinia()
     const planner = usePlanner(pinia)
+    const cover = planner.state.pools[0].members[0]
     const person = planner.state.pools[0].members[1]
     const lane = planner.addSwimlane('Platform')
     const activity = planner.addActivity(lane.id, '2026-01-05', 'estimate')
     planner.updateActivity(activity.id, { estimate: { dev: 33, test: 0 } })
+    planner.addAssignment(activity.id, { memberId: cover.id, share: 1 })
     planner.addAssignment(activity.id, { memberId: person.id, share: 1, from: '2026-02-02', to: '2026-02-06' })
     planner.editingId = activity.id
 

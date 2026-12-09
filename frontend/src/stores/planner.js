@@ -365,8 +365,6 @@ export const usePlanner = defineStore('planner', () => {
       assignments: [],
     }
     normalizeDates(activity)
-    const first = state.value.pools[0]?.members[0]
-    if (mode === 'estimate' && first) activity.assignments.push({ id: uid(), memberId: first.id, share: 1, from: null, to: null })
     state.value.activities.push(activity)
     expanded.value[activity.id] = true
     return activity
