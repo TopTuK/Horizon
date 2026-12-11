@@ -10,6 +10,13 @@ const routes = [
     component: () => import('../views/PlannerView.vue'),
     meta: { requiresAuth: true },
   },
+  { path: '/agents', name: 'agents', component: () => import('../views/AgentsView.vue') },
+  {
+    path: '/account/tokens',
+    name: 'tokens',
+    component: () => import('../views/TokensView.vue'),
+    meta: { requiresAuth: true },
+  },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 
@@ -19,7 +26,9 @@ const router = createRouter({ history: createWebHistory(), routes })
 router.beforeEach(async (to) => {
   const auth = useAuth()
   await auth.ensureChecked()
-  if (to.meta.requiresAuth && !auth.isAuthenticated) return { path: '/', query: { signin: 'required' } }
+  if (to.meta.requiresAuth && !auth.isAuthenticated) {
+    return { path: '/', query: { signin: to.name === 'tokens' ? 'account' : 'required' } }
+  }
   return true
 })
 

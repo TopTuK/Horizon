@@ -188,6 +188,7 @@ onMounted(() => {
   // The router and the sign-in callbacks explain themselves through the address; show it once, then drop it.
   if (route.query.login === 'failed') show('Sign-in failed. Please try again.')
   if (route.query.signin === 'required') show('Sign in to open that plan.')
+  if (route.query.signin === 'account') show('Sign in to manage access tokens.')
   if (route.query.login || route.query.signin) router.replace('/')
 })
 
@@ -200,7 +201,11 @@ onBeforeUnmount(() => clearTimeout(noticeTimer))
       <div class="flex items-center gap-4 px-6 py-3">
         <img src="/icons/horizon-logo.png" alt="Horizon" class="h-9 w-auto" />
         <span class="hidden text-sm text-zinc-500 sm:inline">roadmap planner</span>
-        <div v-if="auth.isAuthenticated" class="ml-auto flex items-center gap-2">
+        <nav class="ml-auto flex gap-1">
+          <router-link to="/agents" class="btn">Agents</router-link>
+          <router-link v-if="auth.isAuthenticated" to="/account/tokens" class="btn">Tokens</router-link>
+        </nav>
+        <div v-if="auth.isAuthenticated" class="flex items-center gap-2">
           <span
             class="flex size-7 items-center justify-center rounded-full bg-indigo-500/20 text-xs font-semibold text-indigo-200"
             :title="auth.user?.email || ''"
@@ -331,6 +336,8 @@ onBeforeUnmount(() => clearTimeout(noticeTimer))
 
     <footer class="border-t border-zinc-800/80 py-6 text-center text-sm text-zinc-600">
       Horizon ·
+      <router-link class="transition hover:text-zinc-300" to="/agents">Connect an agent</router-link>
+      ·
       <a class="transition hover:text-zinc-300" href="https://github.com/TopTuK/Horizon" target="_blank" rel="noopener noreferrer">
         Source on GitHub
       </a>

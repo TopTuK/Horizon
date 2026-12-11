@@ -62,6 +62,16 @@ def test_a_misconfigured_production_deployment_does_not_start():
         settings_for(BASE_URL="http://horizon.example").check_startup()
 
 
+def test_oauth_refuses_an_issuer_clients_cannot_use():
+    with pytest.raises(RuntimeError, match="https"):
+        settings_for(APP_ENV="development", MCP_AUTH="oauth", BASE_URL="http://horizon.example").check_startup()
+
+
+def test_mcp_auth_must_name_a_known_mode():
+    with pytest.raises(RuntimeError, match="MCP_AUTH"):
+        settings_for(APP_ENV="development", MCP_AUTH="nope").check_startup()
+
+
 def test_development_starts_without_a_session_key():
     settings = settings_for(APP_ENV="development", SESSION_SECRET_KEY="")
 

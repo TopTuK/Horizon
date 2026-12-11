@@ -53,7 +53,7 @@ async def test_hashed_assets_may_be_cached_for_good(client):
     assert (await client.get("/assets/missing.js")).status_code == 404
 
 
-@pytest.mark.parametrize("path", ["/api/nope", "/auth/nope", "/api/plans/"])
+@pytest.mark.parametrize("path", ["/api/nope", "/auth/nope", "/api/plans/", "/mcp/nope"])
 async def test_unknown_server_paths_stay_json_404(client, path):
     resp = await client.get(path)
 

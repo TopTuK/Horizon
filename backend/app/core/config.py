@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     # Largest plan document accepted, in bytes. It stays below the reverse proxy's body limit (1 MiB).
     PLAN_MAX_BYTES: int = 1_000_000
 
+    # Which credentials the MCP server and the bearer API accept: "token", "oauth", or "both".
+    MCP_AUTH: str = "both"
+
     @property
     def is_development(self) -> bool:
         return self.APP_ENV.strip().lower() == DEVELOPMENT
@@ -111,8 +114,41 @@ class Settings(BaseSettings):
             problems.append("No sign-in provider is configured (set the OIDC, Yandex or Google credentials).")
         return problems
 
+    @property
+    def mcp_auth_modes(self) -> frozenset[str]:
+        """The credential kinds an agent may present. An unknown value refuses to start."""
+        value = self.MCP_AUTH.strip().lower()
+        if value == "both":
+            return frozenset({"token", "oauth"})
+        if value in {"token", "oauth"}:
+            return frozenset({value})
+        raise RuntimeError('MCP_AUTH must be "token", "oauth", or "both".')
+
+    @property
+    def mcp_resource_path(self) -> str:
+        return "/mcp"
+
+    def _require_oauth_issuer(self) -> None:
+        """OAuth discovery is only useful from an issuer clients are allowed to trust."""
+        from mcp.server.auth.routes import validate_issuer_url
+        from pydantic import AnyHttpUrl, TypeAdapter, ValidationError
+
+        try:
+            issuer = TypeAdapter(AnyHttpUrl).validate_python(self.BASE_URL.rstrip("/"))
+            validate_issuer_url(issuer)
+        except (ValidationError, ValueError) as exc:
+            raise RuntimeError(
+                "MCP OAuth needs BASE_URL to be an https:// origin, or http://localhost "
+                "(127.0.0.1 is allowed too). "
+                + str(exc)
+            ) from exc
+
     def check_startup(self) -> None:
         """Refuses to start a misconfigured production deployment; development only gets warnings."""
+        # An unknown MCP_AUTH fails in every environment. OAuth also needs an issuer clients can use.
+        modes = self.mcp_auth_modes
+        if "oauth" in modes:
+            self._require_oauth_issuer()
         if self.is_production:
             problems = self.production_problems()
             if problems:

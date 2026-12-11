@@ -22,6 +22,7 @@ os.environ["SESSION_SECRET_KEY"] = "test-session-secret"
 os.environ["SESSION_COOKIE_SECURE"] = "false"
 os.environ["ENABLE_DEV_LOGIN"] = "false"
 os.environ["PLAN_MAX_BYTES"] = "1000000"
+os.environ["MCP_AUTH"] = "token"
 os.environ["OIDC_CLIENT_ID"] = "test-oidc-client"
 os.environ["OIDC_CLIENT_SECRET"] = "test-oidc-secret"
 os.environ["OIDC_AUTHORITY"] = "https://auth.invalid"
@@ -54,7 +55,12 @@ def migrated_schema():
 
 async def clear_tables() -> None:
     async with AsyncSessionLocal() as session:
-        await session.execute(text("TRUNCATE TABLE plan_editors, plans, users RESTART IDENTITY CASCADE"))
+        await session.execute(
+            text(
+                "TRUNCATE TABLE oauth_codes, oauth_requests, api_tokens, oauth_clients, "
+                "plan_editors, plans, users RESTART IDENTITY CASCADE"
+            )
+        )
         await session.commit()
 
 
