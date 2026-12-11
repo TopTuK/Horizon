@@ -13,7 +13,8 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.api.routes import auth, plans
+from app.api.routes import auth, plans, tokens
+from app.mcp.http import mount_mcp
 from app.core import database
 from app.core.config import settings
 from app.services.plans import InvalidPlanData, PlanTooLarge
@@ -44,7 +45,9 @@ def _serve_spa(app: FastAPI, static_dir: Path) -> None:
     @app.get("/{full_path:path}", include_in_schema=False)
     async def spa(full_path: str) -> FileResponse:
         # Unknown API paths stay JSON 404s rather than answering with the SPA shell.
-        if full_path.startswith(("api/", "auth/")):
+        if full_path == "mcp" or full_path in {"authorize", "token", "register", "revoke"} or full_path.startswith(
+            ("api/", "auth/", "mcp/", "oauth/", ".well-known/")
+        ):
             raise HTTPException(status_code=404, detail="Not found")
         # Only files inside the static directory are served; everything else is a client-side route.
         candidate = (root / full_path).resolve()
@@ -54,9 +57,17 @@ def _serve_spa(app: FastAPI, static_dir: Path) -> None:
 
 
 def create_app(static_dir: Path = STATIC_DIR) -> FastAPI:
+    # Filled in once the MCP session manager exists. The lifespan closes over this dict.
+    started: dict = {}
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        yield
+        manager = started.get("manager")
+        if manager is not None:
+            async with manager.run():
+                yield
+        else:
+            yield
         await database.engine.dispose()
 
     app = FastAPI(
@@ -105,6 +116,8 @@ def create_app(static_dir: Path = STATIC_DIR) -> FastAPI:
 
     app.include_router(auth.router, tags=["auth"])
     app.include_router(plans.router, prefix="/api/plans", tags=["plans"])
+    app.include_router(tokens.router, prefix="/api/tokens", tags=["tokens"])
+    started["manager"] = mount_mcp(app)
 
     if static_dir.is_dir():
         _serve_spa(app, static_dir)

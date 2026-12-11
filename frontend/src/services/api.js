@@ -44,6 +44,12 @@ export const authApi = {
   logout: () => request('POST', '/auth/logout'),
 }
 
+export const tokensApi = {
+  list: () => request('GET', '/tokens'),
+  create: (name) => request('POST', '/tokens', { body: { name } }),
+  revoke: (id) => request('DELETE', `/tokens/${id}`),
+}
+
 export const plansApi = {
   list: () => request('GET', '/plans'),
   create: ({ name, data }) => request('POST', '/plans', { body: { name, data } }),

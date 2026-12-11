@@ -92,6 +92,8 @@ Register the callback URL of each provider you enable, or that provider's sign-i
 | Yandex | `https://horizon.pmi.moscow/auth/signin-yandex` | [oauth.yandex.ru](https://oauth.yandex.ru) |
 | Google | `https://horizon.pmi.moscow/auth/signin-google` | Google Cloud Console → Credentials → OAuth client ID (*Web application*) |
 
+Agents use the same origin. `/mcp` needs no extra port or proxy rule. `MCP_AUTH` in the server environment is `both`, `token` or `oauth`; see the Agents section of the README for how a client connects.
+
 ### 3. GitHub secrets and variables
 
 Set these under **Settings → Secrets and variables → Actions**.

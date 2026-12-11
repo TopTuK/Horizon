@@ -210,6 +210,8 @@ async function signOut() {
             {{ initials(auth.displayName) }}
           </span>
           <span class="hidden max-w-40 truncate text-sm text-zinc-400 xl:inline">{{ auth.displayName }}</span>
+          <router-link to="/account/tokens" class="btn" title="Access tokens for this account">Tokens</router-link>
+          <router-link to="/agents" class="btn" title="How to connect an agent">Agents</router-link>
           <button class="btn" title="Sign out" @click="signOut"><LogOut class="size-4" /><span class="hidden sm:inline">Sign out</span></button>
         </div>
         <input ref="fileInput" type="file" accept="application/json,.json" class="hidden" @change="onImport" />

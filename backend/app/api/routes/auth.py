@@ -24,6 +24,7 @@ from app.core.auth import get_current_user
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.oauth import oauth
+from app.mcp.return_to import consent_return
 from app.models.user import User
 from app.schemas.user import UserResponse
 
@@ -134,10 +135,7 @@ async def _sign_in(
         return RedirectResponse(settings.callback_url("/?login=failed"), status_code=303)
 
     user = await _upsert_user(db, sub, name, email)
-    request.session.clear()
-    request.session["user_id"] = str(user.id)
-    await db.commit()
-    return RedirectResponse(settings.callback_url(""), status_code=303)
+    return await _start_session(request, db, user, home=settings.callback_url(""))
 
 
 @router.get("/api/auth/providers")
@@ -154,13 +152,15 @@ def _require_dev_login() -> None:
         raise HTTPException(status_code=404, detail="Not found")
 
 
-async def _start_session(request: Request, db: AsyncSession, user: User) -> Response:
-    """Puts `user` in the session and sends the visitor to the landing page, which lists their plans. The
-    address is relative, so these sign-ins also work behind the Vite dev server, whatever BASE_URL says."""
+async def _start_session(request: Request, db: AsyncSession, user: User, home: str = "/") -> Response:
+    """Puts `user` in the session and sends the visitor on. A consent page waiting in the session is
+    resumed; otherwise the landing page lists their plans. The usual address is relative, so these
+    sign-ins also work behind the Vite dev server, whatever BASE_URL says."""
+    resume = consent_return(request.session.get("oauth_next"))
     request.session.clear()
     request.session["user_id"] = str(user.id)
     await db.commit()
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse(resume or home, status_code=303)
 
 
 # These two addresses are fixed, so their routes come before /auth/login/{provider}, which would take them.

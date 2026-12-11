@@ -30,6 +30,50 @@ Once signed in, the same page lists your plans.
 - If a plan was changed somewhere else — another tab, another device, or another person — your edits are kept on the page and a banner asks whether to keep them or reload.
 - A browser that still holds a plan from the time Horizon kept plans locally offers to save it to your account after the first sign-in.
 
+## Agents
+
+An agent connects to the same server, at `/mcp`, as one account. It can read that account's plans and level them by changing assignments. It cannot add or edit activities, projects, pools or people. You tell the agent which plan to open, by its name or its id. The account is whichever credential you give it: to work as someone else, use that account's token or sign in as that account.
+
+`MCP_AUTH` chooses what the server accepts. `both` (the default) accepts a personal access token and OAuth. `token` or `oauth` allows only that one.
+
+### Personal access token
+
+Sign in, then open **Access tokens** at `/account/tokens` and create a token. The secret is shown once. The same page lists and revokes the tokens of that account. The steps for Cursor are on `/agents`. From the command line:
+
+```sh
+curl -s -c cookies -b cookies -X POST http://localhost:8080/api/tokens \
+  -H 'content-type: application/json' -d '{"name":"Agent"}'
+```
+
+In development, sign in as another account first with `/auth/login/as/<email or id>`, then create the token. Point the agent at the server with that secret:
+
+```json
+{
+  "mcpServers": {
+    "horizon": {
+      "url": "http://localhost:8080/mcp",
+      "headers": { "Authorization": "Bearer hzn_…" }
+    }
+  }
+}
+```
+
+`GET /api/tokens` lists the tokens of the signed-in account without their secrets. `DELETE /api/tokens/<id>` revokes one. A token cannot create another token.
+
+### OAuth
+
+Leave the header out and the agent signs in through Horizon. It registers itself, sends you to a consent page, and you sign in with the usual providers (or, in development, as a chosen account) before allowing it. The token it receives belongs to that account.
+
+```json
+{
+  "mcpServers": {
+    "horizon": { "url": "http://localhost:8080/mcp" }
+  }
+}
+```
+
+OAuth needs `BASE_URL` to be an `https://` origin, or `http://localhost`. The consent page, the token endpoint and `/mcp` are on that same origin, so a deployment in front of the existing proxy needs no new port.
+
 ## Resource pools
 
 Every pool is a named list of people; by default a Developer Pool with 8 developers and a Testing Pool with 4 testers. Each person has their own efficient hours per day (6 by default). Vacations and absences, entered per person as date ranges, remove those working days from that person's capacity and from the hours their assignments book. A month they are allocated for still shows that share: someone at 100% for the month and away for a week of it stays 100% committed.
@@ -155,9 +199,11 @@ Horizon/
 │   ├── src/lib/             Planning calculations, the plan document format
 │   └── src/assets/          Images the app shows, such as the ones on the landing page
 ├── backend/                 FastAPI
-│   ├── app/api/routes/      auth.py, plans.py
+│   ├── app/api/routes/      auth.py, plans.py, tokens.py
 │   ├── app/core/            Settings, database, session, OAuth clients
-│   ├── app/models/          User, Plan, PlanEditor
+│   ├── app/mcp/             MCP server: roadmap tools and agent OAuth
+│   ├── app/planning/        Assignment edits and nominal load
+│   ├── app/models/          User, Plan, PlanEditor, agent credentials
 │   ├── app/main.py          The app; serves the built SPA in production
 │   ├── alembic/             Migrations
 │   └── tests/               pytest
