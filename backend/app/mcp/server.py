@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from urllib.parse import urlparse
 
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
@@ -50,6 +51,11 @@ def build_server() -> MCPServer:
 
 
 def transport_security() -> TransportSecuritySettings:
+    """Loopback keeps the host and origin check. A public host is already chosen by the proxy,
+    and desktop agents send origins such as ``vscode-file://vscode-app``."""
+    host = urlparse(settings.BASE_URL).hostname
+    if host not in {None, "localhost", "127.0.0.1", "testserver", "::1"}:
+        return TransportSecuritySettings(enable_dns_rebinding_protection=False)
     return TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
         allowed_hosts=allowed_hosts(),

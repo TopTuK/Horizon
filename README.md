@@ -58,6 +58,8 @@ In development, sign in as another account first with `/auth/login/as/<email or 
 }
 ```
 
+The header may be `Bearer` plus the secret, or the secret on its own. For OAuth, use the URL with no header: Cursor keeps sending a configured header after sign-in, so the OAuth token never reaches `/mcp` and the client reports "401 after successful authentication".
+
 `GET /api/tokens` lists the tokens of the signed-in account without their secrets. `DELETE /api/tokens/<id>` revokes one. A token cannot create another token.
 
 ### OAuth
