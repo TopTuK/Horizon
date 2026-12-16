@@ -36,6 +36,7 @@ Desktop.ini
 
 # Local settings of coding assistants, which can hold API keys
 .claude/
+.cursor/mcp.json
 
 # Backend: Python caches and the local virtual environment
 __pycache__/
