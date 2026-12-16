@@ -69,7 +69,7 @@ describe('absences', () => {
     expect(later.daily.m1['2026-01-12']).toBe(HOURS)
   })
 
-  it('keeps a full-month 100% allocation at 100% committed through a week off', () => {
+  it('counts a full-month 100% allocation only on the days the person is present', () => {
     const act = {
       id: 'a1',
       mode: 'fixed',
@@ -78,17 +78,21 @@ describe('absences', () => {
       assignments: [{ id: 's1', memberId: 'm1', share: 1, from: null, to: null }],
     }
     const present = computeActivity(act, context([]).ctx)
-    const away = computeActivity(act, context([range('2026-01-05', '2026-01-09')]).ctx)
+    const awayCtx = context([range('2026-01-05', '2026-01-09')]).ctx
+    const away = computeActivity(act, awayCtx)
     const month = away.months['2026-01']
-    expect(month.members.m1.load).toBeCloseTo(1)
-    expect(month.pools.dev.load).toBeCloseTo(1)
+    const working = awayCtx.cal.monthCount(2026, 0)
+    const presentDays = working - WEEK.length
+    expect(month.members.m1.fteDays).toBe(presentDays)
+    expect(month.members.m1.load).toBeCloseTo(presentDays / working)
+    expect(month.pools.dev.load).toBeCloseTo(presentDays / working)
     const drop = WEEK.length * HOURS
     expect(present.months['2026-01'].members.m1.hours - month.members.m1.hours).toBe(drop)
     expect(present.planned.dev - away.planned.dev).toBe(drop)
     for (const iso of WEEK) expect(away.daily.m1?.[iso] || 0).toBe(0)
   })
 
-  it('does not shrink a partial-month share by the days off inside it', () => {
+  it('shrinks a partial-month share by the days off inside it', () => {
     const { ctx } = context([range('2026-01-05', '2026-01-09')])
     const act = {
       id: 'a1',
@@ -99,10 +103,11 @@ describe('absences', () => {
     }
     const result = computeActivity(act, ctx)
     const span = [...ctx.cal.workingDaysBetween('2026-01-05', '2026-01-16')]
+    const booked = span.length - WEEK.length
     const mem = result.months['2026-01'].members.m1
-    expect(mem.fteDays).toBe(span.length)
-    expect(mem.hours).toBe((span.length - WEEK.length) * HOURS)
-    expect(mem.load).toBeCloseTo(span.length / ctx.cal.monthCount(2026, 0))
+    expect(mem.fteDays).toBe(booked)
+    expect(mem.hours).toBe(booked * HOURS)
+    expect(mem.load).toBeCloseTo(booked / ctx.cal.monthCount(2026, 0))
     expect(result.months['2026-01'].pools.dev.load).toBeCloseTo(mem.load)
   })
 })

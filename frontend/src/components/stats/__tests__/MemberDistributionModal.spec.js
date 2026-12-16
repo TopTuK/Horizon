@@ -146,7 +146,7 @@ describe('member distribution modal', () => {
     expect(present.text()).toBe('100')
     expect(present.classes()).toContain('text-emerald-300')
     const cell = wrapper.get(`[data-activity="${build.id}"][data-day="2026-01-05"]`)
-    expect(cell.text()).toBe('100')
+    expect(cell.text()).toBe('')
     expect(cell.element.tagName).toBe('SPAN')
   })
 

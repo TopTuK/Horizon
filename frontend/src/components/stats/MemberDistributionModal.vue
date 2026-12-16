@@ -233,7 +233,7 @@ const monthTables = computed(() => {
           endLabel: act.mode === 'estimate' ? `ends ${formatDate(end)}` : 'Fixed dates',
           cells: days.map((day) => {
             const inside = inWindow(act, day.iso)
-            const share = booksOn(act, day.iso) ? shareOn(act, person.id, day.iso) : 0
+            const share = booksOn(act, day.iso) && !day.absence ? shareOn(act, person.id, day.iso) : 0
             const selectable = day.working && !day.absence && inside
             const booked = selectable && share > EPS
             return {

@@ -11,11 +11,12 @@ const OVER = 1 + 1e-6
  * - members: index memberId -> { ...member, poolId }
  * - cal: makeCalendar() result that knows which individual days are working days
  * Absences are inclusive ranges { id, kind, from, to }. On a working day any range covers,
- * that person books nothing and adds nothing to capacity. A day in two ranges counts once.
- * The assignment still counts toward that month's commitment at its share.
+ * that person books nothing, adds nothing to capacity, and adds nothing to that month's
+ * allocation. A day in two ranges counts once. The stored assignment range still covers those
+ * days, so the quota returns on the next working day they are present.
  * Activities carry assignments: [{ id, memberId, share, from, to }], where share is the part of
  * the member's FTE (efficient hours per day) the activity takes on every working day of the
- * range [from, to], including days the member is away. `to = null` on an estimated activity means
+ * range [from, to] that the member is present. `to = null` on an estimated activity means
  * "until the estimate is covered".
  */
 
@@ -126,8 +127,8 @@ function emptyMonth(ctx) {
 
 /**
  * Walks the activity day by day. Each working day every active assignment of a person who is
- * present books share × h/day. A day inside a vacation or absence books nothing and does not
- * advance an estimate, but the assignment still adds its share to that month's commitment.
+ * present books share × h/day and adds that share to the month's allocation. A day inside a
+ * vacation or absence books nothing, adds no FTE-days, and does not advance an estimate.
  * For an estimated activity a pool stops booking (pro rata on its last day) once its estimate is covered.
  */
 export function computeActivity(act, ctx) {
@@ -171,7 +172,6 @@ export function computeActivity(act, ctx) {
     const month = (months[key] ||= emptyMonth(ctx))
     const people = (monthPeople[key] ||= byPool(ctx))
     const dayPools = byPool(ctx)
-    const doneBefore = fixed ? null : { ...doneAt }
     const covering = asg.filter((a) => isActive(a, iso))
     const present = covering.filter((a) => !isAbsent(ctx.members[a.memberId], iso))
     const rates = byPool(ctx)
@@ -213,14 +213,6 @@ export function computeActivity(act, ctx) {
       month.pools[p].fteDays = (month.pools[p].fteDays || 0) + fte
       people[p] = Math.max(people[p], fte)
       if (hours > 0) worked = true
-    }
-    for (const a of covering) {
-      if (!isAbsent(ctx.members[a.memberId], iso)) continue
-      if (doneBefore?.[a.poolId]) continue
-      const mem = (month.members[a.memberId] ||= { share: 0, hours: 0, fteDays: 0, load: 0 })
-      mem.share = Math.max(mem.share, a.share)
-      mem.fteDays += a.share
-      month.pools[a.poolId].fteDays = (month.pools[a.poolId].fteDays || 0) + a.share
     }
     if (fixed || worked) {
       month.workingDays++
