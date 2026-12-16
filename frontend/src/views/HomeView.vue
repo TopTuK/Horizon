@@ -31,7 +31,7 @@ const router = useRouter()
 const features = [
   {
     title: 'Resource pools',
-    text: "Every pool is a named list of people, each with their own efficient hours per day. Vacations and absences take those days out of capacity and out of the hours booked. Someone allocated 100% for a month stays 100% committed if they are away for part of it. Drag a person onto a month and set the share of their day the activity should use.",
+    text: "Every pool is a named list of people, each with their own efficient hours per day. Vacations and absences take those days out of capacity, out of the hours booked, and out of the allocation share. Someone allocated 100% for a month is allocated only on the days they are present. Drag a person onto a month and set the share of their day the activity should use.",
     shot: poolShot,
   },
   {
