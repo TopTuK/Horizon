@@ -79,8 +79,9 @@ Related files:
     If `VIRTUAL_HOST` is not `horizon.pmi.moscow`, rename both snippets to match that hostname.
 5. An SSH user that can run `docker` and owns `/home/toptuk/horizon`. The workflow creates the directory.
 
-The snippets already in the proxy need no change for accounts: cookies pass through, and a plan is far below the
-`client_max_body_size` of 1 MB.
+Recopy the location snippet and reload the proxy when it changes. It forwards `Authorization` to the app and
+does not buffer the response. Without that header, an agent finishes sign-in and the next call to `/mcp` is
+rejected with 401. Cookies pass through, and a plan is far below the `client_max_body_size` of 1 MB.
 
 ### 2. Sign-in providers
 

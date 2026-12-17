@@ -1,10 +1,22 @@
 client_max_body_size 1m;
 
+# Named here so a proxy.conf that sets other proxy_set_header lines still forwards it.
+# Without this, Cursor finishes OAuth and the next POST /mcp arrives with no credential.
+proxy_set_header Authorization $http_authorization;
+proxy_set_header Host $http_host;
+proxy_http_version 1.1;
+proxy_set_header Connection "";
+proxy_buffering off;
+proxy_request_buffering off;
+proxy_read_timeout 3600s;
+proxy_send_timeout 3600s;
+
 gzip on;
 gzip_vary on;
 gzip_proxied any;
 gzip_comp_level 6;
-gzip_types text/plain text/css application/json application/javascript text/xml application/xml application/rss+xml image/svg+xml;
+# application/json is left out: /mcp answers with it, and compressing that body breaks some agents.
+gzip_types text/plain text/css application/javascript text/xml application/xml application/rss+xml image/svg+xml;
 
 # add_header here stops the server-level ones from being inherited, so repeat HSTS
 add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;

@@ -16,7 +16,7 @@ from app.core.config import settings
 from app.core.credentials import hash_secret, new_secret
 from app.core.database import get_db
 from app.mcp.provider import CODE_TTL
-from app.mcp.urls import origin
+from app.mcp.urls import issuer, origin
 from app.models.credential import OAuthClient, OAuthCode, OAuthRequest
 from app.models.user import User
 
@@ -172,6 +172,6 @@ async def decide(request: Request, db: AsyncSession = Depends(get_db)) -> Redire
     await db.delete(pending)
     await db.commit()
     return RedirectResponse(
-        construct_redirect_uri(redirect_uri, code=raw, state=state, iss=origin()),
+        construct_redirect_uri(redirect_uri, code=raw, state=state, iss=str(issuer())),
         status_code=303,
     )

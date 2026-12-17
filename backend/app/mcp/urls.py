@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from urllib.parse import urlparse
 
-from pydantic import AnyHttpUrl, TypeAdapter, ValidationError
+from pydantic import AnyHttpUrl, ConfigDict, TypeAdapter, ValidationError
 
 from app.core.config import settings
 
 _url = TypeAdapter(AnyHttpUrl)
+# A path-less origin must stay path-less. The default parser appends "/", and RFC 8414
+# compares that issuer string exactly with the iss value on the consent redirect.
+_issuer_url = TypeAdapter(AnyHttpUrl, config=ConfigDict(url_preserve_empty_path=True))
 
 
 def origin() -> str:
@@ -16,7 +19,7 @@ def origin() -> str:
 
 
 def issuer() -> AnyHttpUrl:
-    return _url.validate_python(origin())
+    return _issuer_url.validate_python(origin())
 
 
 def resource_url() -> AnyHttpUrl:

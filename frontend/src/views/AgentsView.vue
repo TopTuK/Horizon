@@ -96,8 +96,10 @@ async function copy(value) {
       <section class="mt-10">
         <h2 class="text-xl font-semibold text-zinc-100">2. OAuth</h2>
         <p class="mt-2 text-zinc-400">
-          Leave the header out. Cursor opens Horizon's consent page, and you sign in as the account the agent should
-          use. This needs <code class="text-zinc-200">BASE_URL</code> to be an <code class="text-zinc-200">https://</code>
+          Use the URL on its own. Cursor opens Horizon's consent page, and you sign in as the account the agent
+          should use. A header on that same server entry is what Cursor keeps sending after sign-in, so the OAuth
+          token never reaches Horizon. This needs <code class="text-zinc-200">BASE_URL</code> to be an
+          <code class="text-zinc-200">https://</code>
           origin, or <code class="text-zinc-200">http://localhost</code> with the same host and port as the URL below.
         </p>
         <div class="card mt-4 overflow-hidden">
