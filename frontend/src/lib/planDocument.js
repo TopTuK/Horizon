@@ -14,7 +14,8 @@ export const LANE_COLORS = ['#818cf8', '#34d399', '#f472b6', '#fbbf24', '#38bdf8
 export const POOL_COLORS = ['#818cf8', '#34d399', '#fbbf24', '#f472b6', '#38bdf8', '#fb7185', '#a78bfa', '#2dd4bf']
 export const DEFAULT_HOURS = 6
 
-function makeMembers(role, count, hoursPerDay = DEFAULT_HOURS) {
+/** `count` people of a role, "Developer 1", "Developer 2", …, each with the same efficient hours per day. */
+export function makeMembers(role, count, hoursPerDay = DEFAULT_HOURS) {
   return Array.from({ length: count }, (_, i) => ({ id: uid(), name: `${role} ${i + 1}`, hoursPerDay, absences: [] }))
 }
 

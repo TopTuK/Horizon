@@ -20,10 +20,12 @@ import { descendantIds, roadmapRange, subtreeIds, acceptsParent } from '../lib/h
 import {
   DEFAULT_HOURS,
   LANE_COLORS,
+  POOL_COLORS,
   canOpenDocument,
   defaultState,
   downloadJson,
   isValidState,
+  makeMembers,
   prepareDocument,
 } from '../lib/planDocument'
 import { isMonthEditable } from '../components/gantt/editable'

@@ -17,7 +17,7 @@ import { plansApi } from '../../services/api'
 import { downloadReportHtml } from '../../lib/reportHtml'
 import { downloadReportPdf } from '../../lib/reportPdf'
 import { addDays } from '../../lib/calendar'
-import { VERSION, defaultState } from '../../lib/planDocument'
+import { DEFAULT_HOURS, POOL_COLORS, VERSION, defaultState } from '../../lib/planDocument'
 import { usePlanner } from '../planner'
 
 const SAVE_DELAY = 800
@@ -465,5 +465,15 @@ describe('activity hierarchy', () => {
     expect(planner.schedules[child.id].rolledUp).toBe(false)
     planner.resizeActivity(parent.id, 'end', '2026-06-30')
     expect(parent.end).toBe('2026-01-09')
+  })
+})
+
+describe('pools', () => {
+  it('adds a pool with one member of its own role', () => {
+    const pool = planner.addPool('Design Pool')
+
+    expect(pool).toMatchObject({ name: 'Design Pool', role: 'Design', color: POOL_COLORS[2] })
+    expect(pool.members).toHaveLength(1)
+    expect(pool.members[0]).toMatchObject({ name: 'Design 1', hoursPerDay: DEFAULT_HOURS, absences: [] })
   })
 })
