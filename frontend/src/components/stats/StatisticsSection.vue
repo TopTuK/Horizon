@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { Bar } from 'vue-chartjs'
 import { BarElement, CategoryScale, Chart as ChartJS, Legend, LinearScale, Tooltip } from 'chart.js'
-import { AlertTriangle } from 'lucide-vue-next'
+import { AlertTriangle } from '@lucide/vue'
 import { usePlanner } from '../../stores/planner'
 import { MONTHS, formatDate } from '../../lib/calendar'
 import { avgMemberHours, describeByPool, fmtHours, fmtNum, memberYearDays, poolDayHours, poolYearHours } from '../../lib/planning'

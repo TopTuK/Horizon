@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { ChevronDown, ChevronRight, GripVertical, Plus, Trash2 } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, GripVertical, Plus, Trash2 } from '@lucide/vue'
 import { usePlanner } from '../../stores/planner'
 import { MONTH_W, dateEndToX, dateToX, formatDate, toISO, xToDate } from '../../lib/calendar'
 import { dragPayload, readDrop } from '../../lib/dnd'

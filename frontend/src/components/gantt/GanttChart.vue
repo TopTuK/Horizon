@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import draggable from 'vuedraggable'
-import { CalendarDays, CalendarRange, Hourglass, Plus } from 'lucide-vue-next'
+import { CalendarDays, CalendarRange, Hourglass, Plus } from '@lucide/vue'
 import { usePlanner } from '../../stores/planner'
 import { MONTHS, MONTH_W, dateToX, toISO } from '../../lib/calendar'
 import YearPicker from '../YearPicker.vue'

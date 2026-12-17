@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { AlertTriangle, CalendarRange, CheckCircle2, Hourglass, Plus, Trash2, TrendingDown, X } from 'lucide-vue-next'
+import { AlertTriangle, CalendarRange, CheckCircle2, Hourglass, Plus, Trash2, TrendingDown, X } from '@lucide/vue'
 import { usePlanner } from '../../stores/planner'
 import { formatDate } from '../../lib/calendar'
 import { descendantIds } from '../../lib/hierarchy'

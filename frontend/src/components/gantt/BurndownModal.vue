@@ -12,7 +12,7 @@ import {
   Tooltip,
 } from 'chart.js'
 import annotationPlugin from 'chartjs-plugin-annotation'
-import { AlertTriangle, CalendarRange, Hourglass, TrendingDown, X } from 'lucide-vue-next'
+import { AlertTriangle, CalendarRange, Hourglass, TrendingDown, X } from '@lucide/vue'
 import { usePlanner } from '../../stores/planner'
 import { MONTHS, formatDate, parseISO, toISO } from '../../lib/calendar'
 import { computeBurndown, describeByPool, fmtHours, fmtNum, hasBurndown, sumValues } from '../../lib/planning'

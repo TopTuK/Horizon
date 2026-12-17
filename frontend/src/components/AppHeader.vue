@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Download, FileText, LogOut, Pencil, RotateCcw, Upload, UserPlus } from 'lucide-vue-next'
+import { Download, FileText, LogOut, Pencil, RotateCcw, Upload, UserPlus } from '@lucide/vue'
 import { usePlanner } from '../stores/planner'
 import { usePlans } from '../stores/plans'
 import { useAuth } from '../stores/authStore'

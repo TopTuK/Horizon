@@ -1,6 +1,6 @@
 <script setup>
 import { ref } from 'vue'
-import { Plus } from 'lucide-vue-next'
+import { Plus } from '@lucide/vue'
 import { usePlanner } from '../../stores/planner'
 import PoolCard from './PoolCard.vue'
 

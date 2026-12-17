@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { ChevronLeft, ChevronRight } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight } from '@lucide/vue'
 import { usePlanner } from '../../stores/planner'
 import { MONTH_W, addDays, dateEndToX, dateToX, formatDate } from '../../lib/calendar'
 import { describeByPool, fmtHours, sumValues } from '../../lib/planning'

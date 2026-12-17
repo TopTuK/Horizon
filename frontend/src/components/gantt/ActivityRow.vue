@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { AlertTriangle, CalendarRange, CheckCircle2, ChevronDown, ChevronRight, Hourglass, Pencil, Plus, Rows3, TrendingDown } from 'lucide-vue-next'
+import { AlertTriangle, CalendarRange, CheckCircle2, ChevronDown, ChevronRight, Hourglass, Pencil, Plus, Rows3, TrendingDown } from '@lucide/vue'
 import { usePlanner } from '../../stores/planner'
 import { MONTH_W, formatDate, monthKey, xToDate } from '../../lib/calendar'
 import { dragPayload, readDrop } from '../../lib/dnd'

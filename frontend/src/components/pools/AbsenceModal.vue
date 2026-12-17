@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { X } from 'lucide-vue-next'
+import { X } from '@lucide/vue'
 import { usePlanner } from '../../stores/planner'
 import { absentWorkingDays, fmtHours } from '../../lib/planning'
 

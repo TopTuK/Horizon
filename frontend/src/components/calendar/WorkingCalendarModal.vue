@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { RotateCcw, X } from 'lucide-vue-next'
+import { RotateCcw, X } from '@lucide/vue'
 import { usePlanner } from '../../stores/planner'
 import { MONTHS, daysInMonth, monthKey } from '../../lib/calendar'
 import YearPicker from '../YearPicker.vue'

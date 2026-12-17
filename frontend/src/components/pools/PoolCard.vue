@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { CalendarOff, Trash2, UserRoundPlus, X } from 'lucide-vue-next'
+import { CalendarOff, Trash2, UserRoundPlus, X } from '@lucide/vue'
 import { usePlanner } from '../../stores/planner'
 import { fmtHours, fmtNum, initials, isOverloaded, peakDailyShare, poolDayHours, poolYearHours } from '../../lib/planning'
 import { dragPayload, endDrag, readDrop, startDrag } from '../../lib/dnd'

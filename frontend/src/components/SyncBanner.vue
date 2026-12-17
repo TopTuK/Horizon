@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from 'vue'
-import { AlertTriangle, CloudOff, Download, RefreshCw } from 'lucide-vue-next'
+import { AlertTriangle, CloudOff, Download, RefreshCw } from '@lucide/vue'
 import { usePlanner } from '../stores/planner'
 
 const planner = usePlanner()

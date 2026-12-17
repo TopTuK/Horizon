@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { Bar } from 'vue-chartjs'
 import { BarElement, CategoryScale, Chart as ChartJS, LinearScale, Tooltip } from 'chart.js'
-import { ChevronDown, ChevronRight, X } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, X } from '@lucide/vue'
 import { usePlanner } from '../../stores/planner'
 import { MONTHS, daysInMonth, endOfMonthISO, formatDate, parseISO, toISO } from '../../lib/calendar'
 import { assignmentSpan, fmtHours, fmtNum, poolDailyAllocation } from '../../lib/planning'

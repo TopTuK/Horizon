@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from 'vue'
-import { ChevronLeft, ChevronRight } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight } from '@lucide/vue'
 import { yearOptions } from '../lib/calendar'
 
 defineProps({

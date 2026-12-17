@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { AlertTriangle, ChevronDown, ChevronRight } from 'lucide-vue-next'
+import { AlertTriangle, ChevronDown, ChevronRight } from '@lucide/vue'
 import { usePlanner } from '../../stores/planner'
 import { formatDate } from '../../lib/calendar'
 import { fmtNum } from '../../lib/planning'
