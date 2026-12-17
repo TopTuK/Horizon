@@ -10,6 +10,12 @@ const routes = [
     component: () => import('../views/PlannerView.vue'),
     meta: { requiresAuth: true },
   },
+  {
+    path: '/plan/:id/resources',
+    name: 'resource-planner',
+    component: () => import('../views/ResourcePlannerView.vue'),
+    meta: { requiresAuth: true },
+  },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 

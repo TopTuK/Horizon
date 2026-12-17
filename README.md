@@ -6,7 +6,7 @@
 
 Horizon is a smart Gantt chart for roadmap planning. Staff named resource pools (a developer pool and a testing pool to start, add as many as you need), lay the year's work on the chart, and see whether the plan fits the people you have and the days they actually work.
 
-An estimated activity keeps running until the hours you assign cover its estimate. A fixed-date activity stays on the start and end you set. Weekends are off unless you mark a holiday or a working weekend, and those days change the capacity every assignment draws from. The chart footer shows how hard each pool is loaded each month. Statistics show utilization across the year and the activities that still need people. Distribution histograms show how each pool and each person's time is split by month and activity. Any activity can open a burndown of remaining hours against an even burn.
+An estimated activity keeps running until the hours you assign cover its estimate. A fixed-date activity stays on the start and end you set. Weekends are off unless you mark a holiday or a working weekend, and those days change the capacity every assignment draws from. The chart footer shows how hard each pool is loaded each month. Statistics show utilization across the year and the activities that still need people. Distribution histograms show how each pool and each person's time is split by month and activity. Any activity can open a burndown of remaining hours against an even burn. A second page, the Resource Planner, puts milestones with their own dates on a calendar and checks each one against the hours its pools can deliver in that window.
 
 Plans belong to an account. Sign in and every plan you make is kept on the server and opens on any device; keep as many as you like and switch between them from the header. Share a plan with other accounts and they can edit it with you. A plan saves by itself shortly after each change. Export and import as JSON still work.
 
@@ -43,6 +43,10 @@ Assign people to activities by dragging them onto a month in the chart, or level
 Swimlanes group activities. Estimated activities run until their hours are covered; fixed-date activities keep the span you set. The footer shows how many people each month uses, and the red line is today.
 
 ![Gantt chart with three projects and monthly load](docs/screenshots/gantt.png)
+
+## Resource Planner
+
+A second page of every plan, opened with **Resource Planner** in the header. Put milestones with their own start and end dates on a year calendar: click a day, or drag across days. Each milestone shows, pool by pool, how many man-hours its pools can deliver on the working days of its dates, after vacations and holidays. Each activity you add to it estimates man-hours per pool and takes them off that window; a milestone that asks for more than its window offers turns red and says by how much. The table also shows what is left of each pool for the year after each milestone, in date order. Hours between milestones belong to no milestone, and what the Smart Gantt books does not change these figures.
 
 ## Statistics
 
@@ -147,12 +151,12 @@ Production is not affected by either: `docker-compose.production.yml` forces `AP
 ```
 Horizon/
 ├── frontend/                Vue 3 app; has everything it needs inside this folder
-│   ├── src/views/           HomeView (landing page, plans), PlannerView (the planner)
+│   ├── src/views/           HomeView (landing page, plans), PlannerView (the roadmap), ResourcePlannerView (milestones)
 │   ├── src/components/      Board sections, header, dialogs
 │   ├── src/stores/          planner (the open plan and its saving), plans, auth
 │   ├── src/services/api.js  Calls to the API
 │   ├── src/router/          / and /plan/:id (sign-in required)
-│   ├── src/lib/             Planning calculations, the plan document format
+│   ├── src/lib/             Planning and milestone calculations, the plan document format
 │   └── src/assets/          Images the app shows, such as the ones on the landing page
 ├── backend/                 FastAPI
 │   ├── app/api/routes/      auth.py, plans.py

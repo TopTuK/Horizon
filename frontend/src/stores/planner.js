@@ -17,6 +17,7 @@ import {
   uid,
 } from '../lib/planning'
 import { descendantIds, roadmapRange, subtreeIds, acceptsParent } from '../lib/hierarchy'
+import { computeMilestones, poolMilestoneSummary } from '../lib/milestones'
 import {
   DEFAULT_HOURS,
   LANE_COLORS,
@@ -71,6 +72,11 @@ export const usePlanner = defineStore('planner', () => {
   const absenceModal = ref({ open: false, memberId: null })
   const distributionModal = ref({ open: false, memberId: null, month: null })
   const burndownId = ref(null)
+  /** The "new milestone" form, opened on a date range of the Resource Planner's calendar. */
+  const milestoneModal = ref({ open: false, start: null, end: null })
+  const milestoneEditingId = ref(null)
+  /** The milestone whose days stand out on the calendar while its row is hovered. */
+  const milestoneHoverId = ref(null)
 
   const cal = computed(() => makeCalendar(state.value.dayOverrides))
   const pools = computed(() => state.value.pools)
@@ -112,6 +118,14 @@ export const usePlanner = defineStore('planner', () => {
   const allocByActivity = computed(() =>
     activityAllocations(ctx.value, state.value.swimlanes, state.value.activities, results.value, year.value),
   )
+
+  /** Milestones in start-date order, each with the hours its window offers and what its activities plan per pool. */
+  const milestoneRows = computed(() => computeMilestones(ctx.value, state.value.milestones))
+
+  /** Per pool, for the selected year: what the milestones plan and what is left after each of them. */
+  const milestonePools = computed(() => poolMilestoneSummary(ctx.value, milestoneRows.value, year.value))
+
+  const editingMilestone = computed(() => state.value.milestones.find((m) => m.id === milestoneEditingId.value) || null)
 
   /** Overload periods of a member, optionally only those involving an activity and/or touching [from, to]. */
   function overloadsFor(memberId, { activityId = null, from = null, to = null } = {}) {
@@ -180,6 +194,7 @@ export const usePlanner = defineStore('planner', () => {
     if (!pool) return
     dropAllocations(pool.members.map((m) => m.id))
     for (const a of state.value.activities) if (a.estimate) delete a.estimate[id]
+    for (const m of state.value.milestones) for (const a of m.activities) if (a.estimate) delete a.estimate[id]
     state.value.pools = state.value.pools.filter((p) => p.id !== id)
   }
 
@@ -616,6 +631,101 @@ export const usePlanner = defineStore('planner', () => {
     expanded.value[id] = !expanded.value[id]
   }
 
+  // Milestones: { id, name, color, start, end, activities: [{ id, name, estimate: { poolId: hours } }] }.
+  // Every milestone is a date range of its own. Dates stay as they were entered; only the working days
+  // inside count. What the hours mean is in lib/milestones.
+
+  function getMilestone(id) {
+    return state.value.milestones.find((m) => m.id === id)
+  }
+
+  /** A missing name is numbered, a missing or earlier end makes one day on `start`. The new milestone opens in the editor. */
+  function addMilestone({ name, start, end }) {
+    if (!start) return null
+    const milestone = {
+      id: uid(),
+      name: (name || '').trim() || `Milestone ${state.value.milestones.length + 1}`,
+      color: LANE_COLORS[state.value.milestones.length % LANE_COLORS.length],
+      start,
+      end: end && end > start ? end : start,
+      activities: [],
+    }
+    state.value.milestones.push(milestone)
+    milestoneEditingId.value = milestone.id
+    return milestone
+  }
+
+  /**
+   * patch: { name?, color?, start?, end? }. The end never lands before the start: whichever date was moved
+   * takes the other along.
+   */
+  function updateMilestone(id, patch) {
+    const m = getMilestone(id)
+    if (!m) return
+    if ('name' in patch) m.name = (patch.name || '').trim() || 'Untitled milestone'
+    if (patch.color) m.color = patch.color
+    const start = patch.start || m.start
+    const end = patch.end || m.end
+    if (patch.start) m.start = start
+    if (patch.end) m.end = end
+    if (end < start) {
+      if (patch.end && !patch.start) m.start = end
+      else m.end = start
+    }
+  }
+
+  function removeMilestone(id) {
+    state.value.milestones = state.value.milestones.filter((m) => m.id !== id)
+    if (milestoneEditingId.value === id) milestoneEditingId.value = null
+    if (milestoneHoverId.value === id) milestoneHoverId.value = null
+  }
+
+  function getMilestoneActivity(milestoneId, activityId) {
+    return getMilestone(milestoneId)?.activities.find((a) => a.id === activityId)
+  }
+
+  /** A new activity with no hours yet. A missing name is numbered. */
+  function addMilestoneActivity(milestoneId, name = '') {
+    const m = getMilestone(milestoneId)
+    if (!m) return null
+    const activity = { id: uid(), name: (name || '').trim() || `Activity ${m.activities.length + 1}`, estimate: {} }
+    m.activities.push(activity)
+    return activity
+  }
+
+  /** patch: { name? }. */
+  function updateMilestoneActivity(milestoneId, activityId, patch) {
+    const activity = getMilestoneActivity(milestoneId, activityId)
+    if (!activity) return
+    if ('name' in patch) activity.name = (patch.name || '').trim() || 'Untitled'
+  }
+
+  /** Sets one pool's hours on a milestone activity. Anything that is not a positive number clears the pool. */
+  function setMilestoneEstimate(milestoneId, activityId, poolId, hours) {
+    const activity = getMilestoneActivity(milestoneId, activityId)
+    if (!activity) return
+    const v = Number(hours)
+    const estimate = { ...(activity.estimate || {}) }
+    if (v > 0) estimate[poolId] = v
+    else delete estimate[poolId]
+    activity.estimate = estimate
+  }
+
+  function removeMilestoneActivity(milestoneId, activityId) {
+    const m = getMilestone(milestoneId)
+    if (m) m.activities = m.activities.filter((a) => a.id !== activityId)
+  }
+
+  /** Opens the "new milestone" form on a date range, which is one day when only `start` is given. */
+  function openMilestoneDialog(start, end = start) {
+    const from = start || null
+    milestoneModal.value = { open: true, start: from, end: end && (!from || end >= from) ? end : from }
+  }
+
+  function closeMilestoneDialog() {
+    milestoneModal.value = { open: false, start: null, end: null }
+  }
+
   // Opening and saving
   //
   // A plan is saved shortly after each edit. Requests never overlap: one loop sends the document as it
@@ -751,6 +861,7 @@ export const usePlanner = defineStore('planner', () => {
     close()
     absenceModal.value = { open: false, memberId: null }
     distributionModal.value = { open: false, memberId: null, month: null }
+    milestoneModal.value = { open: false, start: null, end: null }
     const token = ++loadId
     loadStatus.value = 'loading'
     loadError.value = null
@@ -783,6 +894,8 @@ export const usePlanner = defineStore('planner', () => {
     }
     state.value = prepareDocument(response.data)
     editingId.value = null
+    milestoneEditingId.value = null
+    milestoneHoverId.value = null
     expanded.value = {}
     treeOpen.value = {}
     savedAt.value = response.updated_at ? new Date(response.updated_at) : null
@@ -880,12 +993,14 @@ export const usePlanner = defineStore('planner', () => {
     if (!canOpenDocument(parsed)) throw new Error('This file was exported by another version of Horizon.')
     state.value = prepareDocument(parsed)
     editingId.value = null
+    milestoneEditingId.value = null
     treeOpen.value = {}
   }
 
   function reset() {
     state.value = defaultState()
     editingId.value = null
+    milestoneEditingId.value = null
     expanded.value = {}
     treeOpen.value = {}
   }
@@ -923,6 +1038,12 @@ export const usePlanner = defineStore('planner', () => {
     absenceModal,
     distributionModal,
     burndownId,
+    milestoneModal,
+    milestoneEditingId,
+    milestoneHoverId,
+    milestoneRows,
+    milestonePools,
+    editingMilestone,
     getActivity,
     getPool,
     addPool,
@@ -968,6 +1089,16 @@ export const usePlanner = defineStore('planner', () => {
     previewReleased,
     alignReleased,
     toggleExpanded,
+    getMilestone,
+    addMilestone,
+    updateMilestone,
+    removeMilestone,
+    addMilestoneActivity,
+    updateMilestoneActivity,
+    setMilestoneEstimate,
+    removeMilestoneActivity,
+    openMilestoneDialog,
+    closeMilestoneDialog,
     openPlan,
     close,
     flushSave,

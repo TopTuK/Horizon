@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
-import { Download, FileText, LogOut, Pencil, RotateCcw, Upload, UserPlus } from '@lucide/vue'
+import { useRoute, useRouter } from 'vue-router'
+import { CalendarRange, Download, FileText, LogOut, Milestone, Pencil, RotateCcw, Upload, UserPlus } from '@lucide/vue'
 import { usePlanner } from '../stores/planner'
 import { usePlans } from '../stores/plans'
 import { useAuth } from '../stores/authStore'
@@ -15,6 +15,7 @@ const planner = usePlanner()
 const plans = usePlans()
 const auth = useAuth()
 const router = useRouter()
+const route = useRoute()
 const fileInput = ref(null)
 const renaming = ref(false)
 const sharing = ref(false)
@@ -73,7 +74,8 @@ async function onImport(e) {
   const file = e.target.files?.[0]
   e.target.value = ''
   if (!file) return
-  const hasContent = planner.state.activities.length > 0 || planner.state.swimlanes.length > 0
+  const { activities, swimlanes, milestones } = planner.state
+  const hasContent = activities.length > 0 || swimlanes.length > 0 || milestones?.length > 0
   if (hasContent && !confirm('Replace the content of this plan with the file? Its current content will be overwritten.')) return
   try {
     await planner.importJson(file)
@@ -83,10 +85,21 @@ async function onImport(e) {
 }
 
 function onReset() {
-  if (confirm('Reset all pools, calendars, swimlanes and activities to defaults?')) planner.reset()
+  if (confirm('Reset all pools, calendars, swimlanes, activities and milestones to defaults?')) planner.reset()
 }
 
 const openPlan = computed(() => planner.plan)
+
+// The plan has two pages: the roadmap, whose sections the buttons above scroll to, and the Resource Planner.
+const onResources = computed(() => route.name === 'resource-planner')
+
+/** A link to the other page of the open plan, in the style of the section buttons. */
+const otherPage = computed(() => {
+  if (!openPlan.value) return null
+  return onResources.value
+    ? { to: `/plan/${openPlan.value.id}`, label: 'Roadmap', icon: CalendarRange, title: 'Back to the roadmap of this plan' }
+    : { to: `/plan/${openPlan.value.id}/resources`, label: 'Resource Planner', icon: Milestone, title: 'Plan milestones on a calendar' }
+})
 
 // The page is reused between plans, and the dialog loads its people only when it opens.
 watch(
@@ -148,16 +161,28 @@ async function signOut() {
         <img src="/icons/horizon-logo.png" alt="Horizon" class="h-9 w-auto" />
       </router-link>
       <nav class="flex gap-1">
-        <button
-          v-for="s in sections"
-          :key="s.id"
-          type="button"
-          class="flex items-center gap-2 rounded-md px-3 py-1.5 text-sm text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100"
-          @click="scrollTo(s.id)"
+        <template v-if="!onResources">
+          <button
+            v-for="s in sections"
+            :key="s.id"
+            type="button"
+            class="flex items-center gap-2 rounded-md px-3 py-1.5 text-sm text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100"
+            @click="scrollTo(s.id)"
+          >
+            <img :src="s.icon" alt="" class="size-5 rounded" />
+            {{ s.label }}
+          </button>
+        </template>
+        <router-link
+          v-if="otherPage"
+          :to="otherPage.to"
+          class="inline-flex items-center gap-2 rounded-md border border-zinc-800 px-3 py-1.5 text-sm text-zinc-300 transition hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-100"
+          :title="otherPage.title"
+          data-testid="plan-page-switch"
         >
-          <img :src="s.icon" alt="" class="size-5 rounded" />
-          {{ s.label }}
-        </button>
+          <component :is="otherPage.icon" class="size-5" />
+          {{ otherPage.label }}
+        </router-link>
       </nav>
       <div class="ml-auto flex flex-wrap items-center gap-2">
         <template v-if="openPlan">

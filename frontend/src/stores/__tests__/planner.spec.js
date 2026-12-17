@@ -84,7 +84,7 @@ describe('opening a plan', () => {
     expect(planner.plan).toBeNull()
   })
 
-  it('upgrades a version 4 plan and saves version 5', async () => {
+  it('upgrades an older plan and saves the current version', async () => {
     vi.mocked(plansApi.get).mockResolvedValue(
       serverPlan({
         data: {
@@ -105,6 +105,18 @@ describe('opening a plan', () => {
     expect(plansApi.save).toHaveBeenCalledTimes(1)
     expect(vi.mocked(plansApi.save).mock.calls[0][1].version).toBe(VERSION)
     expect(vi.mocked(plansApi.save).mock.calls[0][1].activities[0].parentId).toBeNull()
+  })
+
+  it('gives a plan from before milestones an empty list, and saves it upgraded', async () => {
+    const { milestones, ...older } = defaultState()
+    vi.mocked(plansApi.get).mockResolvedValue(serverPlan({ data: { ...older, version: 5 } }))
+
+    await planner.openPlan('p1')
+    expect(planner.state.milestones).toEqual([])
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY)
+
+    expect(plansApi.save).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(plansApi.save).mock.calls[0][1]).toMatchObject({ version: VERSION, milestones: [] })
   })
 
   it('refuses a document older than version 4, and never saves over it', async () => {
@@ -475,5 +487,131 @@ describe('pools', () => {
     expect(pool).toMatchObject({ name: 'Design Pool', role: 'Design', color: POOL_COLORS[2] })
     expect(pool.members).toHaveLength(1)
     expect(pool.members[0]).toMatchObject({ name: 'Design 1', hoursPerDay: DEFAULT_HOURS, absences: [] })
+  })
+})
+
+describe('milestones', () => {
+  beforeEach(async () => {
+    await planner.openPlan('p1')
+  })
+
+  /** 12 January – 31 March is 57 working days of the default calendar. */
+  const quarter = (overrides = {}) => planner.addMilestone({ name: 'Q1 release', start: '2026-01-12', end: '2026-03-31', ...overrides })
+
+  it('numbers a new milestone, keeps its end on or after its start, and opens it in the editor', () => {
+    const first = quarter({ name: '  Q1 release ' })
+    expect(first).toMatchObject({ name: 'Q1 release', start: '2026-01-12', end: '2026-03-31', activities: [] })
+    expect(planner.editingMilestone).toMatchObject({ id: first.id })
+
+    const second = quarter({ name: '', start: '2026-04-10', end: '2026-04-01' })
+    expect(second).toMatchObject({ name: 'Milestone 2', start: '2026-04-10', end: '2026-04-10' })
+    expect(planner.addMilestone({ name: 'No date', start: null })).toBeNull()
+    expect(planner.state.milestones).toHaveLength(2)
+  })
+
+  it('offers a milestone the hours of its window and deducts its activities, pool by pool', () => {
+    const m = quarter()
+    const build = planner.addMilestoneActivity(m.id, 'Build')
+    planner.setMilestoneEstimate(m.id, build.id, 'dev', 800)
+    planner.setMilestoneEstimate(m.id, build.id, 'test', 300)
+    planner.updateMilestoneActivity(m.id, build.id, { name: ' Build and test ' })
+
+    // 57 working days of 8 developers and 4 testers at 6 h each.
+    expect(planner.milestoneRows[0]).toMatchObject({
+      order: 1,
+      workingDays: 57,
+      capacity: { dev: 2736, test: 1368 },
+      planned: { dev: 800, test: 300 },
+      balance: { dev: 1936, test: 1068 },
+      over: false,
+    })
+    expect(planner.milestoneRows[0].activities[0]).toMatchObject({ name: 'Build and test', estimate: { dev: 800, test: 300 } })
+
+    // The pool starts the year with 12,528 h, as Statistics shows, and has 800 h less after the milestone.
+    expect(planner.milestonePools[0]).toMatchObject({ available: 12528, planned: 800, left: 11728, after: { 1: 11728 } })
+  })
+
+  it('takes along the date that was not moved when a change would end the milestone before it starts', () => {
+    const m = quarter()
+    planner.updateMilestone(m.id, { start: '2026-04-10' })
+    expect(m).toMatchObject({ start: '2026-04-10', end: '2026-04-10' })
+
+    planner.updateMilestone(m.id, { start: '2026-02-02', end: '2026-04-30' })
+    expect(m).toMatchObject({ start: '2026-02-02', end: '2026-04-30' })
+
+    planner.updateMilestone(m.id, { end: '2026-01-05' })
+    expect(m).toMatchObject({ start: '2026-01-05', end: '2026-01-05' })
+
+    planner.updateMilestone(m.id, { name: '   ', color: '#fbbf24' })
+    expect(m).toMatchObject({ name: 'Untitled milestone', color: '#fbbf24' })
+  })
+
+  it('deducts each milestone of the year from the pool, in date order', () => {
+    const a = quarter({ name: 'A' })
+    const b = quarter({ name: 'B', start: '2026-04-01', end: '2026-06-30' })
+    planner.setMilestoneEstimate(b.id, planner.addMilestoneActivity(b.id).id, 'dev', 1000)
+    planner.setMilestoneEstimate(a.id, planner.addMilestoneActivity(a.id).id, 'dev', 800)
+
+    const [dev] = planner.milestonePools
+    expect(planner.milestoneRows.map((r) => r.name)).toEqual(['A', 'B'])
+    expect(dev.after).toEqual({ 1: dev.available - 800, 2: dev.available - 1800 })
+  })
+
+  it('clears hours that are not a positive number, and removes what it is asked to remove', () => {
+    const m = quarter()
+    const act = planner.addMilestoneActivity(m.id)
+    expect(act.name).toBe('Activity 1')
+
+    planner.setMilestoneEstimate(m.id, act.id, 'dev', 10)
+    expect(act.estimate).toEqual({ dev: 10 })
+    planner.setMilestoneEstimate(m.id, act.id, 'dev', 0)
+    expect(act.estimate).toEqual({})
+    planner.setMilestoneEstimate(m.id, act.id, 'dev', 10)
+    planner.setMilestoneEstimate(m.id, act.id, 'dev', 'no')
+    expect(act.estimate).toEqual({})
+
+    planner.removeMilestoneActivity(m.id, act.id)
+    expect(m.activities).toEqual([])
+    planner.removeMilestone(m.id)
+    expect(planner.state.milestones).toEqual([])
+    expect(planner.editingMilestone).toBeNull()
+  })
+
+  it('opens the new-milestone form on a date range', () => {
+    planner.openMilestoneDialog('2026-03-16', '2026-03-20')
+    expect(planner.milestoneModal).toEqual({ open: true, start: '2026-03-16', end: '2026-03-20' })
+
+    // A single day, also when the second date lies before the first.
+    planner.openMilestoneDialog('2026-03-16')
+    expect(planner.milestoneModal).toEqual({ open: true, start: '2026-03-16', end: '2026-03-16' })
+    planner.openMilestoneDialog('2026-03-16', '2026-03-02')
+    expect(planner.milestoneModal).toEqual({ open: true, start: '2026-03-16', end: '2026-03-16' })
+
+    planner.closeMilestoneDialog()
+    expect(planner.milestoneModal).toEqual({ open: false, start: null, end: null })
+  })
+
+  it('saves a milestone and its activities shortly after the edit', async () => {
+    const m = quarter()
+    planner.addMilestoneActivity(m.id, 'Build')
+    await settle()
+    expect(plansApi.save).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(SAVE_DELAY)
+
+    expect(plansApi.save).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(plansApi.save).mock.calls[0][1].milestones).toHaveLength(1)
+  })
+
+  it('forgets a removed pool in the estimates of milestones', () => {
+    const m = quarter()
+    const act = planner.addMilestoneActivity(m.id)
+    planner.setMilestoneEstimate(m.id, act.id, 'dev', 800)
+    planner.setMilestoneEstimate(m.id, act.id, 'test', 300)
+
+    planner.removePool('test')
+
+    expect(act.estimate).toEqual({ dev: 800 })
+    expect(planner.milestoneRows[0].planned).toEqual({ dev: 800 })
   })
 })

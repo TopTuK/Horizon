@@ -77,6 +77,8 @@ describe('planDocument', () => {
     const away = defaultState()
     away.pools[0].members[0].absences = [{ id: 'a', kind: 'vacation', from: '2026-01-05', to: '2026-01-09' }]
     expect(hasWork(away)).toBe(true)
+
+    expect(hasWork({ ...defaultState(), milestones: [{ id: 'm1', name: 'Release' }] })).toBe(true)
   })
 
   it('gives every member an absences list', () => {
@@ -121,7 +123,7 @@ describe('planDocument', () => {
       activities: [{ id: 'a1', name: 'Integration', laneId: 'l1' }],
     })
     expect(readBrowserPlan()).toMatchObject({
-      version: 5,
+      version: VERSION,
       activities: [{ id: 'a1', name: 'Integration', laneId: 'l1', parentId: null }],
     })
     expect(migrateDocument({ version: VERSION, activities: [{ id: 'a1' }] }).activities).toEqual([{ id: 'a1' }])
@@ -133,6 +135,44 @@ describe('planDocument', () => {
     work.activities.push({ id: 'a1', name: 'Integration' })
     stored(work)
     expect(readBrowserPlan()).toEqual(work)
+  })
+
+  it('brings an older document to the current version and leaves a current one as it was stored', () => {
+    expect(migrateDocument({ version: 4, activities: [{ id: 'a1' }] })).toMatchObject({
+      version: VERSION,
+      activities: [{ id: 'a1', parentId: null }],
+    })
+    expect(migrateDocument({ version: 5, activities: [{ id: 'a1' }] }).version).toBe(VERSION)
+    expect(migrateDocument({ version: VERSION, activities: [{ id: 'a1' }] })).toEqual({
+      version: VERSION,
+      activities: [{ id: 'a1' }],
+    })
+  })
+
+  it('still offers a plan from before milestones existed', () => {
+    const { milestones, ...older } = defaultState()
+    older.version = 5
+    older.activities.push({ id: 'a1', name: 'Integration' })
+    stored(older)
+
+    expect(hasWork(older)).toBe(true)
+    expect(readBrowserPlan()).toMatchObject({ version: VERSION, activities: [{ id: 'a1' }] })
+  })
+
+  it('gives a document without milestones an empty list, and every milestone its activities', () => {
+    expect(defaultState().milestones).toEqual([])
+    expect(normalizeDocument({ version: 5, pools: [], swimlanes: [], activities: [] }).milestones).toEqual([])
+
+    const missing = normalizeDocument({ milestones: 'none' })
+    expect(missing.milestones).toEqual([])
+
+    const kept = [{ id: 'x', name: 'Build', estimate: { dev: 80 } }]
+    const document = normalizeDocument({ milestones: [{ id: 'm1' }, { id: 'm2', activities: 'no' }, { id: 'm3', activities: [...kept, { id: 'y' }, 'junk', null] }] })
+    expect(document.milestones).toEqual([
+      { id: 'm1', activities: [] },
+      { id: 'm2', activities: [] },
+      { id: 'm3', activities: [...kept, { id: 'y', estimate: {} }] },
+    ])
   })
 
   it('forgets the browser plan once it is saved elsewhere', () => {

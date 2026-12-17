@@ -2,7 +2,7 @@ import { YEARS } from './calendar'
 import { uid } from './planning'
 
 /** Format version of the plan document. Bump it only for a change an older document cannot express. */
-export const VERSION = 5
+export const VERSION = 6
 
 /** Oldest document the editor can still open. Anything older is left untouched. */
 export const MIN_VERSION = 4
@@ -35,6 +35,8 @@ export function defaultState() {
     selectedYear: YEARS[0],
     swimlanes: [],
     activities: [],
+    /** Milestones of the Resource Planner: [{ id, name, color, start, end, activities: [{ id, name, estimate }] }] */
+    milestones: [],
   }
 }
 
@@ -48,19 +50,24 @@ export function canOpenDocument(data) {
 }
 
 /**
- * Walks a version-4 document to the current shape. A version-4 activity has no parent,
- * so each one becomes a root. A current document is returned as it was stored.
+ * Walks an older document to the current version. A version-4 activity has no parent, so each one becomes a
+ * root. A version-5 document has no milestones; normalizeDocument adds the empty list. A current document
+ * is returned as it was stored.
  */
 export function migrateDocument(data) {
-  if (!data || data.version !== 4) return data
-  return {
-    ...data,
-    version: 5,
-    activities: (data.activities || []).map((activity) => ({
-      ...activity,
-      parentId: activity.parentId ?? null,
-    })),
+  if (!data || !Number.isInteger(data.version) || data.version >= VERSION) return data
+  let migrated = data
+  if (migrated.version < 5) {
+    migrated = {
+      ...migrated,
+      version: 5,
+      activities: (migrated.activities || []).map((activity) => ({
+        ...activity,
+        parentId: activity.parentId ?? null,
+      })),
+    }
   }
+  return { ...migrated, version: VERSION }
 }
 
 function normalizeMember(member) {
@@ -106,7 +113,21 @@ function normalizeActivities(activities) {
   return list
 }
 
-/** A stored document as the editor expects it: defaults for anything missing, an assignments array on every activity. */
+/** A milestone always has its activities, and each of them its per-pool estimate. */
+function normalizeMilestones(milestones) {
+  if (!Array.isArray(milestones)) return []
+  return milestones.filter((m) => m && typeof m === 'object').map((m) => ({
+    ...m,
+    activities: (Array.isArray(m.activities) ? m.activities : [])
+      .filter((a) => a && typeof a === 'object')
+      .map((a) => ({ ...a, estimate: a.estimate && typeof a.estimate === 'object' ? a.estimate : {} })),
+  }))
+}
+
+/**
+ * A stored document as the editor expects it: defaults for anything missing, an assignments array on every
+ * activity, and an activities array on every milestone.
+ */
 export function normalizeDocument(data) {
   const base = defaultState()
   const document = {
@@ -114,6 +135,7 @@ export function normalizeDocument(data) {
     ...data,
     pools: (data.pools ?? base.pools).map(normalizePool),
     activities: normalizeActivities(data.activities),
+    milestones: normalizeMilestones(data.milestones),
   }
   delete document.businessDays
   return document
@@ -139,6 +161,7 @@ function isUntouchedPool(pool) {
 export function hasWork(plan) {
   return (
     plan.activities.length > 0 ||
+    (plan.milestones || []).length > 0 ||
     plan.swimlanes.length > 0 ||
     Object.keys(plan.dayOverrides || {}).length > 0 ||
     plan.selectedYear !== defaultState().selectedYear ||

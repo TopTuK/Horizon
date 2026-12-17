@@ -61,6 +61,10 @@ const more = [
     text: 'Open an activity to see the hours still left against an even burn, including work that remains when the assigned people run out.',
   },
   {
+    title: 'Resource Planner',
+    text: 'Put milestones with their own dates on a calendar. Each one shows the man-hours its pools can deliver in that window, after leave, and its activities deduct from them, pool by pool.',
+  },
+  {
     title: 'Share a plan',
     text: 'Invite someone who already has an account, by email. They can open and edit the plan with you. Only the owner can delete it or change who has it; an editor can leave. If you both change it at once, your edits stay on the page and a banner asks whether to keep them or reload.',
   },
